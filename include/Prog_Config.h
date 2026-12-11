@@ -53,7 +53,7 @@ inline constexpr char MQTT_USER[] = "mqttUser";
 inline constexpr char MQTT_PASS[] = "MqttPassword123$%^";
 
 // Firmware version and backend connection/status defaults.
-// Backend host and port can be overridden in Preferences.
+// Used as the WebSocket fallback when no provisioned endpoint is available.
 inline constexpr char AGENT_VERSION[] = "V2.4.2";
 inline constexpr char BACKEND_HOST[] = "connect.aitogy.com";
 inline constexpr uint16_t BACKEND_WEBSOCKET_PORT = 443;

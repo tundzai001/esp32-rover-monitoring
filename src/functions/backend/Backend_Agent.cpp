@@ -148,7 +148,7 @@ String BackendAgentTransport::statusTopic() const
 
 String BackendAgentTransport::rawDataTopic() const
 {
-    return String("pi/devices/") + owner_->serialNumber_ + "/raw_data";
+    return String("device/") + owner_->serialNumber_ + "/raw_data";
 }
 
 String BackendAgentTransport::commandTopic() const
@@ -302,12 +302,21 @@ void BackendAgentTransport::setupWebsocket() const
 #if BACKEND_WEBSOCKET_ENABLED
     if (!owner_->websocket_)
         return;
-    auto host = readPreference("BACKEND_HOST", BACKEND_HOST);
-    if (host.equalsIgnoreCase("base.aitogy.com") || host.equalsIgnoreCase("aitogy.asia"))
-        host = BACKEND_HOST;
-    constexpr uint16_t port = BACKEND_WEBSOCKET_PORT;
-    const auto path = String("/ws/agent/") + owner_->serialNumber_ +
-                      (owner_->deviceToken_.isEmpty() ? String() : String("?token=") + urlEncode(owner_->deviceToken_));
+    String baseUrl = owner_->websocketUrl_;
+    if (baseUrl.isEmpty())
+        baseUrl = String("wss://") + BACKEND_HOST + ":" + BACKEND_WEBSOCKET_PORT;
+    if (!baseUrl.startsWith("wss://"))
+        return;
+    const size_t authorityStart = 6;
+    const int pathStart = baseUrl.indexOf('/', authorityStart);
+    const String authority = pathStart < 0 ? baseUrl.substring(authorityStart) : baseUrl.substring(authorityStart, pathStart);
+    const String path = String("/ws/agent/") + owner_->serialNumber_ +
+                        (owner_->deviceToken_.isEmpty() ? String() : String("?token=") + urlEncode(owner_->deviceToken_));
+    const int portSeparator = authority.lastIndexOf(':');
+    String host = portSeparator < 0 ? authority : authority.substring(0, portSeparator);
+    const uint16_t port = portSeparator < 0 ? 443 : static_cast<uint16_t>(authority.substring(portSeparator + 1).toInt());
+    if (host.isEmpty() || port == 0)
+        return;
     if (isWifiConnection())
     {
         owner_->websocket_->begin(host, port, path, backendWebsocketWifiClient());

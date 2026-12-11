@@ -166,18 +166,23 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
         const String username = payload["username"] | String();
         const String password = payload["password"] | String();
         const String mountpoint = payload["mountpoint"] | String();
-        if (name.isEmpty() || !configureRoverNtrip(host, port, username, password, mountpoint))
+        const String websocketBaseUrl = payload["websocket_base_url"] | owner_->websocketUrl_;
+        if (name.isEmpty() || !websocketBaseUrl.startsWith("wss://") || websocketBaseUrl.length() > 512 ||
+            websocketBaseUrl.indexOf('\r') >= 0 || websocketBaseUrl.indexOf('\n') >= 0 ||
+            !configureRoverNtrip(host, port, username, password, mountpoint))
         {
-            publishCommandResult(owner_, source, commandId, false, "invalid NTRIP configuration or NVS write failed");
+            publishCommandResult(owner_, source, commandId, false, "invalid Rover configuration or NVS write failed");
             return;
         }
         owner_->deviceName_ = name;
+        owner_->websocketUrl_ = websocketBaseUrl;
         if (!owner_->saveStatePreferences())
         {
-            publishCommandResult(owner_, source, commandId, false, "could not persist Rover name");
+            publishCommandResult(owner_, source, commandId, false, "could not persist Rover settings");
             return;
         }
-        publishCommandResult(owner_, source, commandId, true, "Rover NTRIP configuration saved");
+        owner_->refreshWebsocket();
+        publishCommandResult(owner_, source, commandId, true, "Rover settings saved");
         return;
     }
     if (type == "device.rename")
@@ -218,7 +223,10 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
     const String name = payload["name"] | String();
     const String deviceToken = payload["device_token"] | String();
     const String provisionSigningKey = payload["command_signing_key"] | String();
-    if (name.isEmpty() || deviceToken.isEmpty() || provisionSigningKey.length() != 64)
+    const String websocketBaseUrl = payload["websocket_base_url"] | String();
+    if (name.isEmpty() || deviceToken.isEmpty() || provisionSigningKey.length() != 64 ||
+        !websocketBaseUrl.startsWith("wss://") ||
+        websocketBaseUrl.length() > 512 || websocketBaseUrl.indexOf('\r') >= 0 || websocketBaseUrl.indexOf('\n') >= 0)
     {
         publishCommandResult(owner_, source, commandId, false, "incomplete Rover provisioning data");
         return;
@@ -226,6 +234,7 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
     owner_->deviceName_ = name;
     owner_->deviceToken_ = deviceToken;
     owner_->commandSigningKey_ = provisionSigningKey;
+    owner_->websocketUrl_ = websocketBaseUrl;
     owner_->provisioned_ = true;
     if (!owner_->saveStatePreferences())
     {

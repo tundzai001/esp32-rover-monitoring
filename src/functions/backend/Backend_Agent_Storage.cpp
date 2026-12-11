@@ -135,6 +135,7 @@ void BackendAgentStorage::loadPreferences()
                          statePrefs.getUChar("LOCK_SERVERS", 0));
     owner_->licenseToken_ = statePrefs.getString("LICENSE_KEY", "");
     owner_->deviceToken_ = statePrefs.getString("DEVICE_TOKEN", "");
+    owner_->websocketUrl_ = statePrefs.getString("BACKEND_WS_URL", "");
     owner_->commandSigningKey_ = statePrefs.getString("CMD_SIGN_KEY", "");
     statePrefs.end();
     appPrefs().begin("myPrefs", true);
@@ -193,6 +194,7 @@ bool BackendAgentStorage::saveStatePreferences() const
     check("LOCK_SERVERS", nvs_set_u8(handle, "LOCK_SERVERS", owner_->stationLock_.servers));
     check("LICENSE_KEY", nvs_set_str(handle, "LICENSE_KEY", owner_->licenseToken_.c_str()));
     check("DEVICE_TOKEN", nvs_set_str(handle, "DEVICE_TOKEN", owner_->deviceToken_.c_str()));
+    check("BACKEND_WS_URL", nvs_set_str(handle, "BACKEND_WS_URL", owner_->websocketUrl_.c_str()));
     check("CMD_SIGN_KEY", nvs_set_str(handle, "CMD_SIGN_KEY", owner_->commandSigningKey_.c_str()));
     check("commit", nvs_commit(handle));
     nvs_close(handle);

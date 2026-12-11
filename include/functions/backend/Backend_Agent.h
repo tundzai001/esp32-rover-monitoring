@@ -22,6 +22,7 @@ struct BackendAgentIdentityState
     String licenseToken_;
     String deviceToken_;
     String commandSigningKey_;
+    String websocketUrl_;
     bool provisioned_ = false;
     StationLock stationLock_;
     bool licenseValid_ = false;
