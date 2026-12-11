@@ -64,7 +64,7 @@ namespace
     canonical += String(payload["chunk_count"].as<uint16_t>());
 
     std::array<uint8_t,32> signature = {};
-    
+
     if (
       const auto *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
       !info || mbedtls_md_hmac(info, reinterpret_cast<const uint8_t *>(key.c_str()), key.length(),
