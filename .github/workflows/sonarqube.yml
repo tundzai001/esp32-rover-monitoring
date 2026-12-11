@@ -30,6 +30,9 @@ jobs:
           /tmp/platformio/bin/pio run -e tdm240x_dev_general
           /tmp/platformio/bin/pio run -e tdm240x_dev_general -t compiledb
 
+      - name: Check Rover MQTT and WebSocket failover
+        run: python3 test/host/check_rover_transport.py
+
       - name: SonarCloud Scan
         # Fork pull requests do not receive repository secrets.
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
