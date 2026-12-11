@@ -5,7 +5,7 @@
 #include <nvs.h>
 #include <esp_partition.h>
 #include <esp_ota_ops.h>
-#include <cstdlib>
+#include <string>
 
 namespace {
 size_t obsoleteWifiKeys() {
@@ -61,6 +61,99 @@ const char *nvsTypeName(nvs_type_t type) {
     }
 }
 
+esp_err_t readNvsValue(JsonObject entry, nvs_handle_t handle, const char *key, nvs_type_t type) {
+    esp_err_t result = ESP_OK;
+    switch (type) {
+        case NVS_TYPE_U8: {
+            uint8_t value = 0;
+            result = nvs_get_u8(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_I8: {
+            int8_t value = 0;
+            result = nvs_get_i8(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_U16: {
+            uint16_t value = 0;
+            result = nvs_get_u16(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_I16: {
+            int16_t value = 0;
+            result = nvs_get_i16(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_U32: {
+            uint32_t value = 0;
+            result = nvs_get_u32(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_I32: {
+            int32_t value = 0;
+            result = nvs_get_i32(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_U64: {
+            uint64_t value = 0;
+            result = nvs_get_u64(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_I64: {
+            int64_t value = 0;
+            result = nvs_get_i64(handle, key, &value);
+            if (result == ESP_OK) {
+                entry["value"] = value;
+            }
+            break;
+        }
+        case NVS_TYPE_STR: {
+            size_t length = 0;
+            result = nvs_get_str(handle, key, nullptr, &length);
+            if (result != ESP_OK || length <= 0) break;
+            std::string value(length, '\0');
+            result = nvs_get_str(handle, key, value.data(), &length);
+            if (result == ESP_OK) entry["value"] = value.c_str();
+            break;
+        }
+        case NVS_TYPE_BLOB: {
+            size_t length = 0;
+            result = nvs_get_blob(handle, key, nullptr, &length);
+            if (result == ESP_OK) {
+                entry["value"] = "[dữ liệu nhị phân đã ẩn]";
+                entry["value_bytes"] = length;
+                entry["redacted"] = true;
+            }
+            break;
+        }
+        default:
+            entry["read_error"] = "Kiểu NVS chưa hỗ trợ";
+            break;
+    }
+    return result;
+}
+
 void appendNvsEntries(JsonArray entries, const char *partition) {
     nvs_iterator_t iterator = nvs_entry_find(partition, nullptr, NVS_TYPE_ANY);
     while (iterator != nullptr) {
@@ -84,44 +177,7 @@ void appendNvsEntries(JsonArray entries, const char *partition) {
             entry["read_error"] = "Không mở được namespace";
             continue;
         }
-        esp_err_t result = ESP_OK;
-        switch (info.type) {
-        case NVS_TYPE_U8: { uint8_t value = 0; result = nvs_get_u8(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_I8: { int8_t value = 0; result = nvs_get_i8(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_U16: { uint16_t value = 0; result = nvs_get_u16(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_I16: { int16_t value = 0; result = nvs_get_i16(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_U32: { uint32_t value = 0; result = nvs_get_u32(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_I32: { int32_t value = 0; result = nvs_get_i32(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_U64: { uint64_t value = 0; result = nvs_get_u64(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_I64: { int64_t value = 0; result = nvs_get_i64(handle, info.key, &value); if (result == ESP_OK) entry["value"] = value; break; }
-        case NVS_TYPE_STR: {
-            size_t length = 0;
-            result = nvs_get_str(handle, info.key, nullptr, &length);
-            if (result == ESP_OK && length > 0) {
-                auto *value = static_cast<char *>(malloc(length));
-                if (value == nullptr) result = ESP_ERR_NO_MEM;
-                else {
-                    result = nvs_get_str(handle, info.key, value, &length);
-                    if (result == ESP_OK) entry["value"] = value;
-                    free(value);
-                }
-            }
-            break;
-        }
-        case NVS_TYPE_BLOB: {
-            size_t length = 0;
-            result = nvs_get_blob(handle, info.key, nullptr, &length);
-            if (result == ESP_OK) {
-                entry["value"] = "[dữ liệu nhị phân đã ẩn]";
-                entry["value_bytes"] = length;
-                entry["redacted"] = true;
-            }
-            break;
-        }
-        default:
-            entry["read_error"] = "Kiểu NVS chưa hỗ trợ";
-            break;
-        }
+        const esp_err_t result = readNvsValue(entry, handle, info.key, info.type);
         nvs_close(handle);
         if (result != ESP_OK) entry["read_error"] = esp_err_to_name(result);
     }

@@ -92,24 +92,35 @@ namespace
             disconnect("Lỗi mã hóa xác thực");
             return false;
         }
-        const String request = "GET /" + s.mountpoint + " HTTP/1.0\r\nUser-Agent: NTRIP Aitogy-Rover/1\r\nAuthorization: Basic " + auth + "\r\nAccept: */*\r\nConnection: Keep-Alive\r\n\r\n";
-        if (stream.print(request) != request.length())
+        
+        if (const String request = "GET /" + s.mountpoint + 
+            " HTTP/1.0\r\nUser-Agent: NTRIP Aitogy-Rover/1\r\nAuthorization: Basic " + 
+            auth + "\r\nAccept: */*\r\nConnection: Keep-Alive\r\n\r\n";
+            stream.print(request) != request.length()
+        )
         {
             disconnect("Không gửi được yêu cầu NTRIP");
             return false;
         }
         const uint32_t started = millis();
         String firstLine;
-        while (millis() - started < 5000UL)
+        bool receivedFirstLine = false;
+        while (millis() - started < 5000UL && !receivedFirstLine)
         {
             if (stream.available())
             {
                 firstLine = stream.readStringUntil('\n');
                 firstLine.trim();
+                receivedFirstLine = true;
+            }
+            else if (!stream.connected())
+            {
                 break;
             }
-            if (!stream.connected()) break;
-            delay(10);
+            else
+            {
+                delay(10);
+            }
         }
         if (!(firstLine.startsWith("ICY 200") || firstLine.indexOf(" 200 ") >= 0))
         {
@@ -138,6 +149,58 @@ namespace
         if (!snapshot.lastGga[0] || snapshot.lastGgaMs == 0 || millis() - snapshot.lastGgaMs > 5000UL) return;
         String line = String(snapshot.lastGga.data()) + "\r\n";
         if (client().print(line) == line.length()) s.lastGgaAt = millis();
+    }
+
+    bool loadConfiguration()
+    {
+        auto &s = session();
+        if (s.configured) return true;
+
+        Preferences store;
+        if (!store.begin("myPrefs", true)) return false;
+        String serialized = store.getString("NTRIP_CONFIG", "");
+        if (DynamicJsonDocument config(768);
+            !serialized.isEmpty() && deserializeJson(config, serialized) == DeserializationError::Ok)
+        {
+            s.host = config["host"] | "";
+            s.port = config["port"] | (uint16_t)2101;
+            s.username = config["username"] | "";
+            s.password = config["password"] | "";
+            s.mountpoint = config["mountpoint"] | "";
+            s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
+        }
+        else if (store.getBool("NTRIP_ENABLED", false))
+        {
+            // Migrate the earlier per-key settings into one replaceable config blob.
+            s.host = store.getString("NTRIP_HOST", "");
+            s.port = store.getUShort("NTRIP_PORT", 2101);
+            s.username = store.getString("NTRIP_USER", "");
+            s.password = store.getString("NTRIP_PASS", "");
+            s.mountpoint = store.getString("NTRIP_MOUNT", "");
+            s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
+            if (s.configured)
+            {
+                DynamicJsonDocument migrated(768);
+                migrated["host"] = s.host;
+                migrated["port"] = s.port;
+                migrated["username"] = s.username;
+                migrated["password"] = s.password;
+                migrated["mountpoint"] = s.mountpoint;
+                String encoded;
+                serializeJson(migrated, encoded);
+                if (store.putString("NTRIP_CONFIG", encoded) == encoded.length())
+                {
+                    store.remove("NTRIP_ENABLED");
+                    store.remove("NTRIP_HOST");
+                    store.remove("NTRIP_PORT");
+                    store.remove("NTRIP_USER");
+                    store.remove("NTRIP_PASS");
+                    store.remove("NTRIP_MOUNT");
+                }
+            }
+        }
+        store.end();
+        return s.configured;
     }
 }
 
@@ -192,54 +255,7 @@ bool configureRoverNtrip(const String &host, uint16_t port, const String &userna
 void loopRoverNtrip()
 {
     auto &s = session();
-    if (!s.configured)
-    {
-        Preferences store;
-        if (!store.begin("myPrefs", true)) return;
-        String serialized = store.getString("NTRIP_CONFIG", "");
-        DynamicJsonDocument config(768);
-        if (!serialized.isEmpty() && deserializeJson(config, serialized) == DeserializationError::Ok)
-        {
-            s.host = config["host"] | "";
-            s.port = config["port"] | 2101;
-            s.username = config["username"] | "";
-            s.password = config["password"] | "";
-            s.mountpoint = config["mountpoint"] | "";
-            s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
-        }
-        else if (store.getBool("NTRIP_ENABLED", false))
-        {
-            // Migrate the earlier per-key settings into one replaceable config blob.
-            s.host = store.getString("NTRIP_HOST", "");
-            s.port = store.getUShort("NTRIP_PORT", 2101);
-            s.username = store.getString("NTRIP_USER", "");
-            s.password = store.getString("NTRIP_PASS", "");
-            s.mountpoint = store.getString("NTRIP_MOUNT", "");
-            s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
-            if (s.configured)
-            {
-                DynamicJsonDocument migrated(768);
-                migrated["host"] = s.host;
-                migrated["port"] = s.port;
-                migrated["username"] = s.username;
-                migrated["password"] = s.password;
-                migrated["mountpoint"] = s.mountpoint;
-                String encoded;
-                serializeJson(migrated, encoded);
-                if (store.putString("NTRIP_CONFIG", encoded) == encoded.length())
-                {
-                    store.remove("NTRIP_ENABLED");
-                    store.remove("NTRIP_HOST");
-                    store.remove("NTRIP_PORT");
-                    store.remove("NTRIP_USER");
-                    store.remove("NTRIP_PASS");
-                    store.remove("NTRIP_MOUNT");
-                }
-            }
-        }
-        store.end();
-        if (!s.configured) return;
-    }
+    if (!loadConfiguration()) return;
     if (s.connected && s.wifiTransport != isWifiConnection())
     {
         disconnect("Mạng Rover đã chuyển đổi");

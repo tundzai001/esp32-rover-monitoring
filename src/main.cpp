@@ -62,8 +62,10 @@ static uint8_t &simRecoverySuccesses()
     return count;
 }
 
-__attribute__((noreturn)) void gnssReceiveTask([[maybe_unused]] void *parameter);
-__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter);
+__attribute__((noreturn)) void gnssReceiveTask([[maybe_unused]] void *parameter);  //NOSONAR
+// This is required by FreeRTOS and can only receive void pointer parameter.
+__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter); //NOSONAR
+// This is required by FreeRTOS and can only receive void pointer parameter.
 
 /** @brief Implements setup. */
 static void syncClockFromCellular()
@@ -217,7 +219,8 @@ void setup()
     digitalWrite(LED_PIN, LOW);
 }
 
-__attribute__((noreturn)) void gnssReceiveTask([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void gnssReceiveTask([[maybe_unused]] void *parameter) //NOSONAR
+// This is required by FreeRTOS and can only receive void pointer parameter.
 {
     Serial.println("[GNSS RX] Bat dau doc telemetry tu receiver...");
     while (true)
@@ -227,7 +230,8 @@ __attribute__((noreturn)) void gnssReceiveTask([[maybe_unused]] void *parameter)
     }
 }
 
-__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter)
+__attribute__((noreturn)) void taskMQTT([[maybe_unused]] void *parameter) //NOSONAR
+// This is required by FreeRTOS and can only receive void pointer parameter.
 {
     Serial.println("[MQTT TASK] Bat dau task MQTT...");
     while (true)

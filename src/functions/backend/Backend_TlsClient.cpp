@@ -89,13 +89,17 @@ int BackendTlsClient::connect(const char *host, uint16_t port) {
     return 0;
 }
 
-int BackendTlsClient::sendBio(void *context, const unsigned char *buffer, size_t size) {
+int BackendTlsClient::sendBio(void *context, const unsigned char *buffer, size_t size) { //NOSONAR
+    // This function is called by mbedTLS to read data from the underlying transport.
+    // the void* is required when passing the function pointer to `mbedtls_ssl_set_bio`
     auto *client = static_cast<BackendTlsClient *>(context);
     const size_t sent = client->transport_.write(buffer, size);
     return sent ? static_cast<int>(sent) : MBEDTLS_ERR_SSL_WANT_WRITE;
 }
 
-int BackendTlsClient::receiveBio(void *context, unsigned char *buffer, size_t size) {
+int BackendTlsClient::receiveBio(void *context, unsigned char *buffer, size_t size) { //NOSONAR
+    // This function is called by mbedTLS to read data from the underlying transport.
+    // the void* is required when passing the function pointer to `mbedtls_ssl_set_bio`
     auto *client = static_cast<BackendTlsClient *>(context);
     if (!client->transport_.connected()) return 0;
     if (client->transport_.available() <= 0) return MBEDTLS_ERR_SSL_WANT_READ;
