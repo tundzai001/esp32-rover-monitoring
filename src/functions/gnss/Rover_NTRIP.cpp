@@ -92,9 +92,9 @@ namespace
             disconnect("Lỗi mã hóa xác thực");
             return false;
         }
-        
-        if (const String request = "GET /" + s.mountpoint + 
-            " HTTP/1.0\r\nUser-Agent: NTRIP Aitogy-Rover/1\r\nAuthorization: Basic " + 
+
+        if (const String request = "GET /" + s.mountpoint +
+            " HTTP/1.0\r\nUser-Agent: NTRIP Aitogy-Rover/1\r\nAuthorization: Basic " +
             auth + "\r\nAccept: */*\r\nConnection: Keep-Alive\r\n\r\n";
             stream.print(request) != request.length()
         )
