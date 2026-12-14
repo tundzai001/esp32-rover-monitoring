@@ -50,9 +50,8 @@ class OutputPathTests(unittest.TestCase):
             (root / "catalogue.pdf").symlink_to(outside)
             with patch.object(renderer, "ROOT", root):
                 for output in (root / "catalogue.pdf", outside):
-                    with self.subTest(output=output):
-                        with self.assertRaises(ValueError):
-                            renderer.render(root / "missing.md", output)
+                    with self.subTest(output=output), self.assertRaises(ValueError):
+                        renderer.render(root / "missing.md", output)
             self.assertEqual(outside.read_bytes(), b"unchanged")
 
     def test_image_paths_reject_traversal_and_symlinks(self):

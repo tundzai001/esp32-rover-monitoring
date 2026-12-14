@@ -126,16 +126,17 @@ bool verifyEnvelope(JsonObjectConst envelope, const String &key)
     canonical += '}';
     const auto *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if (!info) return false;
-    std::array<std::byte, 32> digest{};
+    std::array<uint8_t, 32> digest{};
     if (mbedtls_md_hmac(info, reinterpret_cast<const uint8_t *>(key.c_str()), key.length(),
                         reinterpret_cast<const uint8_t *>(canonical.c_str()), canonical.length(),
-                        reinterpret_cast<uint8_t *>(digest.data())) != 0)
+                        digest.data()) != 0)
         return false;
     static constexpr char hex[] = "0123456789abcdef";
     std::byte mismatch{};
     size_t index = 0;
-    for (const auto byte : digest)
+    for (const auto octet : digest)
     {
+        const auto byte = static_cast<std::byte>(octet);
         const auto expectedHigh = static_cast<std::byte>(hex[std::to_integer<size_t>(byte >> 4)]);
         const auto expectedLow = static_cast<std::byte>(hex[std::to_integer<size_t>(byte & std::byte{0x0f})]);
         const auto high = static_cast<std::byte>(supplied[index++]) | std::byte{0x20};
