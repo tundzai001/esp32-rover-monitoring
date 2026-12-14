@@ -106,6 +106,22 @@ void appendCanonical(String &output, JsonVariantConst value)
     }
 }
 
+void resetRover(BackendAgent *agent, const String &source, const String &commandId)
+{
+    // Erase both the default NVS partition (network/NTRIP settings) and
+    // the dedicated agent_state partition (identity and device keys).
+    const esp_err_t stateErased = nvs_flash_erase_partition("agent_state");
+    const esp_err_t appErased = nvs_flash_erase();
+    if (stateErased != ESP_OK || appErased != ESP_OK)
+    {
+        publishCommandResult(agent, source, commandId, false, "could not erase all NVS partitions");
+        return;
+    }
+    publishCommandResult(agent, source, commandId, true, "all NVS partitions erased; rebooting unprovisioned");
+    delay(500);
+    esp_restart();
+}
+
 bool validWebsocketUrl(const String &url)
 {
     return url.startsWith("wss://") && url.length() <= 512 &&
@@ -213,18 +229,7 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
     }
     if (type == "rover.factory_reset")
     {
-        // Erase both the default NVS partition (network/NTRIP settings) and
-        // the dedicated agent_state partition (identity and device keys).
-        const esp_err_t stateErased = nvs_flash_erase_partition("agent_state");
-        const esp_err_t appErased = nvs_flash_erase();
-        if (stateErased != ESP_OK || appErased != ESP_OK)
-        {
-            publishCommandResult(owner_, source, commandId, false, "could not erase all NVS partitions");
-            return;
-        }
-        publishCommandResult(owner_, source, commandId, true, "all NVS partitions erased; rebooting unprovisioned");
-        delay(500);
-        esp_restart();
+        resetRover(owner_, source, commandId);
         return;
     }
     if (type != "device.provision" && type != "PROVISION_DEVICE")
