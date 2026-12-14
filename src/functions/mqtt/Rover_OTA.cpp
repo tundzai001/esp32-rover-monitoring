@@ -82,10 +82,10 @@ namespace
   void reportResult(bool ok, const String &error)
   {
     const auto &state = otaState();
-    DynamicJsonDocument result(512);
+    JsonDocument result;
     result["type"] = "result";
     result["command_id"] = state.commandId;
-    auto payload = result.createNestedObject("payload");
+    auto payload = result["payload"].to<JsonObject>();
     payload["ok"] = ok;
     payload["version"] = state.version;
     if (!error.isEmpty())
@@ -108,7 +108,7 @@ namespace
 
   bool acceptManifest(const uint8_t *data, size_t length)
   {
-    DynamicJsonDocument doc(2048);
+    JsonDocument doc;
     if (deserializeJson(doc, data, length) != DeserializationError::Ok || !doc.is<JsonObject>())
       return false;
     JsonObjectConst envelope = doc.as<JsonObjectConst>();

@@ -9,6 +9,7 @@ method = source[source.index('void BackendAgentTransport::drainDataQueues()'):so
 topic = source[source.index('String BackendAgentTransport::rawDataTopic() const'):source.index('String BackendAgentTransport::commandTopic() const')]
 harness = r'''
 #include <Arduino.h>
+#define ARDUINOJSON_ENABLE_ARDUINO_STRING 1
 #include <ArduinoJson.h>
 #include <array>
 #include <cassert>
@@ -57,7 +58,7 @@ int main() {
     assert(mqtt.topic == "device/rover-42/raw_data" && mqtt.payload == line);
     mqtt.accept = false; q.push_back(packet); transport.drainDataQueues();
     assert(q.empty() && mqtt.calls == 2 && socket.calls == 1);
-    DynamicJsonDocument event(1024); assert(!deserializeJson(event, socket.payload));
+    JsonDocument event; assert(!deserializeJson(event, socket.payload.c_str()));
     assert(event["type"] == "event" && event["event_type"] == "gnss.nmea");
     assert(event["payload"]["nmea"] == line);
     mqtt.up = false; q.push_back(packet); transport.drainDataQueues();

@@ -20,7 +20,7 @@ size_t obsoleteWifiKeys() {
     return count;
 }
 void partitionStatus(JsonArray partitions, const char *label) {
-    JsonObject item = partitions.createNestedObject();
+    JsonObject item = partitions.add<JsonObject>();
     item["id"] = label;
     nvs_stats_t stats{};
     const esp_err_t result = nvs_get_stats(label, &stats);
@@ -161,7 +161,7 @@ void appendNvsEntries(JsonArray entries, const char *partition) {
         nvs_entry_info(iterator, &info);
         iterator = nvs_entry_next(iterator);
 
-        JsonObject entry = entries.createNestedObject();
+        JsonObject entry = entries.add<JsonObject>();
         entry["partition"] = partition;
         entry["namespace"] = info.namespace_name;
         entry["key"] = info.key;
@@ -192,17 +192,17 @@ void appendStorageStatus(JsonObject system) {
     if (const esp_partition_t *app = esp_ota_get_running_partition(); app) disk["app_capacity_bytes"] = app->size;
     // Physical flash also holds OTA/NVS/data partitions; it is not one free pool.
     disk["firmware_bytes"] = disk["used_bytes"];
-    JsonObject nvs = system.createNestedObject("nvs");
+    JsonObject nvs = system["nvs"].to<JsonObject>();
     nvs["cleanup_supported"] = true;
     nvs["inventory_supported"] = true;
     nvs["sampled_at_ms"] = millis();
-    partitionStatus(nvs.createNestedArray("partitions"), "nvs");
+    partitionStatus(nvs["partitions"].to<JsonArray>(), "nvs");
     partitionStatus(nvs["partitions"].as<JsonArray>(), "agent_state");
-    JsonArray groups = nvs.createNestedArray("cleanup_groups");
-    JsonObject wifi = groups.createNestedObject();
+    JsonArray groups = nvs["cleanup_groups"].to<JsonArray>();
+    JsonObject wifi = groups.add<JsonObject>();
     wifi["id"] = "unused_wifi";
     wifi["keys"] = obsoleteWifiKeys();
-    JsonArray entries = nvs.createNestedArray("entries");
+    JsonArray entries = nvs["entries"].to<JsonArray>();
     appendNvsEntries(entries, "nvs");
     appendNvsEntries(entries, "agent_state");
 }

@@ -159,7 +159,7 @@ namespace
         Preferences store;
         if (!store.begin("myPrefs", true)) return false;
         String serialized = store.getString("NTRIP_CONFIG", "");
-        if (DynamicJsonDocument config(768);
+        if (JsonDocument config;
             !serialized.isEmpty() && deserializeJson(config, serialized) == DeserializationError::Ok)
         {
             s.host = config["host"] | "";
@@ -180,7 +180,7 @@ namespace
             s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
             if (s.configured)
             {
-                DynamicJsonDocument migrated(768);
+                JsonDocument migrated;
                 migrated["host"] = s.host;
                 migrated["port"] = s.port;
                 migrated["username"] = s.username;
@@ -223,7 +223,7 @@ bool configureRoverNtrip(const String &host, uint16_t port, const String &userna
     while (s.mountpoint.startsWith("/")) s.mountpoint.remove(0, 1);
     Preferences store;
     if (!store.begin("myPrefs", false)) return false;
-    DynamicJsonDocument config(768);
+    JsonDocument config;
     config["host"] = s.host;
     config["port"] = s.port;
     config["username"] = s.username;

@@ -205,8 +205,8 @@ void BackendAgent::publishStatus(bool force)
     }
     if (!delivered && websocketConnected())
     {
-        DynamicJsonDocument status(STATUS_DOCUMENT_SIZE + 2048);
-        DynamicJsonDocument message(STATUS_DOCUMENT_SIZE + 2048);
+        JsonDocument status;
+        JsonDocument message;
         if (deserializeJson(status, payload) != DeserializationError::Ok || !status.is<JsonObject>())
             return;
         message["type"] = "heartbeat";
@@ -277,7 +277,7 @@ void BackendAgentTransport::drainDataQueues()
         }
         if (!delivered && owner_->websocketConnected())
         {
-            DynamicJsonDocument message(1024);
+            JsonDocument message;
             message["type"] = "event";
             message["event_type"] = "gnss.nmea";
             message["payload"]["nmea"] = reinterpret_cast<const char *>(nmea.data.data());
@@ -358,7 +358,7 @@ void BackendAgentTransport::handleControlAck(const String &source, const String 
 {
     if (retained)
         return;
-    DynamicJsonDocument doc(4096);
+    JsonDocument doc;
     if (deserializeJson(doc, message) != DeserializationError::Ok)
         return;
     if (doc["type"] != "control_plane_ack")
@@ -411,7 +411,7 @@ void BackendAgent::onMqttMessage(const char *topic, const uint8_t *payload, size
 
 void BackendAgentTransport::handleWebsocketText(const String &message)
 {
-    DynamicJsonDocument envelope(4096);
+    JsonDocument envelope;
     if (deserializeJson(envelope, message) != DeserializationError::Ok)
         return;
     if (envelope["type"] == "control_plane_ack")

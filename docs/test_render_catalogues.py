@@ -33,9 +33,8 @@ class OutputPathTests(unittest.TestCase):
                     with self.subTest(allowed=value):
                         self.assertTrue(renderer._output_directory(value).is_relative_to(root))
                 for value in ("..", "../docs-other", str(outside), "escape/nested", "."):
-                    with self.subTest(rejected=value):
-                        with self.assertRaises(ValueError):
-                            renderer._output_directory(value)
+                    with self.subTest(rejected=value), self.assertRaises(ValueError):
+                        renderer._output_directory(value)
                 self.assertFalse((outside / "nested").exists())
 
                 (root / "preview").symlink_to(outside, target_is_directory=True)
@@ -62,9 +61,8 @@ class OutputPathTests(unittest.TestCase):
             root.mkdir()
             (root / "image.png").symlink_to(Path(directory) / "outside.png")
             for value in ("../outside.png", "image.png"):
-                with self.subTest(value=value):
-                    with self.assertRaises(ValueError):
-                        renderer._resolve_asset(root, value)
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    renderer._resolve_asset(root, value)
 
 
 if __name__ == "__main__":

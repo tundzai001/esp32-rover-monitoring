@@ -8,7 +8,6 @@
 // Shared implementation details for BackendAgent translation units.
 namespace BackendAgentInternal
 {
-    inline constexpr size_t STATUS_DOCUMENT_SIZE = 12288;
     inline constexpr size_t CONFIG_DOCUMENT_SIZE = 6144;
 
     Preferences &backendPreferences();

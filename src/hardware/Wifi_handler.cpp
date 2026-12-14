@@ -33,7 +33,7 @@ static bool tryLegacyWifi(const std::function<bool()> &validateConnection) {
         nvs_close(legacy);
     }
     if (profiles.isEmpty()) return false;
-    DynamicJsonDocument doc(3072);
+    JsonDocument doc;
     if (deserializeJson(doc, profiles) != DeserializationError::Ok || !doc.is<JsonArray>()) return false;
     for (JsonObjectConst profile : doc.as<JsonArrayConst>()) {
         const String ssid = profile["ssid"] | "";

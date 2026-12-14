@@ -46,13 +46,13 @@ void BackendAgentStatus::appendStatusFields(JsonDocument &doc, const String &sta
 void BackendAgentStatus::appendSystemInfo(JsonDocument &doc, uint32_t,
                                           const String &timestamp) const
 {
-    JsonObject system = doc.createNestedObject("system_info");
+    JsonObject system = doc["system_info"].to<JsonObject>();
     appendResourceInfo(system, timestamp);
     appendStorageStatus(system);
-    JsonObject deviceLock = system.createNestedObject("device_lock");
+    JsonObject deviceLock = system["device_lock"].to<JsonObject>();
     deviceLock["scoped"] = true;
     deviceLock["all"] = owner_->stationLock_.all;
-    JsonArray lockedServers = deviceLock.createNestedArray("locked_servers");
+    JsonArray lockedServers = deviceLock["locked_servers"].to<JsonArray>();
     for (uint8_t id = 1; id <= 2; ++id)
         if (owner_->isServerLocked(id))
             lockedServers.add(id);
@@ -60,16 +60,16 @@ void BackendAgentStatus::appendSystemInfo(JsonDocument &doc, uint32_t,
 
 void BackendAgentStatus::appendResourceInfo(JsonObject system, const String &timestamp) const
 {
-    JsonObject memory = system.createNestedObject("memory");
+    JsonObject memory = system["memory"].to<JsonObject>();
     memory["free_heap_bytes"] = ESP.getFreeHeap();
     memory["total_heap_bytes"] = ESP.getHeapSize();
-    JsonObject disk = system.createNestedObject("disk");
+    JsonObject disk = system["disk"].to<JsonObject>();
     disk["firmware_bytes"] = owner_->firmwareSize_;
     disk["app_capacity_bytes"] = ESP.getSketchSize();
     system["uptime_seconds"] = millis() / 1000UL;
     system["timestamp"] = timestamp.toInt();
     const auto ntrip = roverNtripStatus();
-    JsonObject ntripInfo = system.createNestedObject("ntrip");
+    JsonObject ntripInfo = system["ntrip"].to<JsonObject>();
     ntripInfo["configured"] = ntrip.configured;
     ntripInfo["connected"] = ntrip.connected;
     ntripInfo["correction_bytes"] = ntrip.correctionBytes;
@@ -79,7 +79,7 @@ void BackendAgentStatus::appendResourceInfo(JsonObject system, const String &tim
     ntripInfo["mountpoint"] = ntrip.mountpoint;
     ntripInfo["username_configured"] = ntrip.usernameConfigured;
     ntripInfo["password_configured"] = ntrip.passwordConfigured;
-    JsonObject cellular = system.createNestedObject("cellular");
+    JsonObject cellular = system["cellular"].to<JsonObject>();
     cellular["carrier"] = gsmProvider();
     cellular["apn"] = gsmApn();
     cellular["transport"] = isGsmConnection() ? "4G" : "Wi-Fi";
@@ -88,7 +88,7 @@ void BackendAgentStatus::appendResourceInfo(JsonObject system, const String &tim
 void BackendAgentStatus::appendGnssStatus(JsonDocument &doc, const GnssTelemetrySnapshot &gnss,
                                           uint32_t nowMs) const
 {
-    JsonObject stats = doc.createNestedObject("gnss_stats");
+    JsonObject stats = doc["gnss_stats"].to<JsonObject>();
     stats["nmea_packets"] = gnss.traffic.nmeaSentences;
     stats["bytes_read"] = gnss.traffic.bytesRead;
     stats["seconds_since_data"] = gnss.hasData ? (nowMs - gnss.lastDataMs) / 1000UL : 0;
@@ -100,25 +100,26 @@ void BackendAgentStatus::appendTransportStatus(JsonDocument &doc,
 {
     const bool mqtt = owner_->mqttConnected();
     const bool websocket = owner_->websocketConnected();
-    JsonObject antenna = doc.createNestedObject("antenna_status");
+    JsonObject antenna = doc["antenna_status"].to<JsonObject>();
     const bool gnssOk = gnss.hasData && nowMs - gnss.lastDataMs <= 15000UL;
     antenna["state"] = gnssOk ? "OK" : "FAULT";
     if (!gnssOk)
         antenna["message"] = "Không nhận được dữ liệu GNSS trong 15 giây";
 
-    JsonObject transport = doc.createNestedObject("transport_status");
+    JsonObject transport = doc["transport_status"].to<JsonObject>();
     transport["mqtt_connected"] = mqtt;
     transport["websocket_connected"] = websocket;
-    transport["active_channel"] = mqtt ? "mqtt" : websocket ? "websocket" : "none";
+    const auto *fallbackChannel = websocket ? "websocket" : "none";
+    transport["active_channel"] = mqtt ? "mqtt" : fallbackChannel;
     transport["mqtt_broker"] = readPreference("MQTT_SERVER", MQTT_SERVER);
     transport["websocket_host"] = readPreference("BACKEND_HOST", BACKEND_HOST);
     transport["control_plane_fail_open"] = owner_->controlPlaneFailOpen_;
 
-    JsonObject control = doc.createNestedObject("control_plane_failover");
+    JsonObject control = doc["control_plane_failover"].to<JsonObject>();
     control["active"] = owner_->controlPlaneFailOpen_;
     control["stale_after_seconds"] = BACKEND_CONTROL_STALE_MS / 1000UL;
     control["recovery_after_seconds"] = BACKEND_CONTROL_RECOVERY_MS / 1000UL;
-    JsonObject acks = control.createNestedObject("last_ack_sequence");
+    JsonObject acks = control["last_ack_sequence"].to<JsonObject>();
     acks["mqtt"] = owner_->lastMqttAckSequence_;
     acks["websocket"] = owner_->lastWebsocketAckSequence_;
 
@@ -131,7 +132,7 @@ void BackendAgentStatus::appendTransportStatus(JsonDocument &doc,
 
 String BackendAgentStatus::buildPayload() const
 {
-    DynamicJsonDocument doc(STATUS_DOCUMENT_SIZE + 2048);
+    JsonDocument doc;
     const GnssTelemetrySnapshot gnss = getGnssTelemetrySnapshot();
     const uint32_t nowMs = millis();
     const int32_t signal = isWifiConnection() ? WiFi.RSSI() : getModem().getSignalQuality();
@@ -140,10 +141,9 @@ String BackendAgentStatus::buildPayload() const
     appendSystemInfo(doc, nowMs, timestamp);
     appendGnssStatus(doc, gnss, nowMs);
     appendTransportStatus(doc, gnss, nowMs, signal);
-    if (doc.capacity() == 0 || doc.overflowed())
+    if (doc.overflowed())
     {
-        Serial.printf("[BACKEND][ERROR] Status doc memory error (usage=%u, cap=%u)\n",
-                      doc.memoryUsage(), doc.capacity());
+        Serial.println("[BACKEND][ERROR] Status doc allocation failed");
         return String();
     }
     String output;

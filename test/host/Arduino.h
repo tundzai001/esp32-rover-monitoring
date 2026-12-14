@@ -21,6 +21,11 @@ public:
         snprintf(buffer, sizeof(buffer), "%.*f", precision, value);
         assign(buffer);
     }
+    String &operator=(const char *value)
+    {
+        assign(value ? value : "");
+        return *this;
+    }
     bool isEmpty() const { return empty(); }
     bool equalsIgnoreCase(const String &other) const
     {

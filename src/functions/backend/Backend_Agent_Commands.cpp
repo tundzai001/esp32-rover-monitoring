@@ -8,6 +8,7 @@
 #include <esp_system.h>
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <vector>
 
 namespace
@@ -16,26 +17,26 @@ void appendJsonString(String &output, const String &value)
 {
     static constexpr char hex[] = "0123456789abcdef";
     output += '"';
-    for (size_t index = 0; index < value.length(); ++index)
+    for (const auto ch : value)
     {
-        const uint8_t ch = static_cast<uint8_t>(value[index]);
         if (ch == '"' || ch == '\\')
         {
             output += '\\';
-            output += static_cast<char>(ch);
+            output += ch;
         }
         else if (ch == '\b') output += "\\b";
         else if (ch == '\f') output += "\\f";
         else if (ch == '\n') output += "\\n";
         else if (ch == '\r') output += "\\r";
         else if (ch == '\t') output += "\\t";
-        else if (ch < 0x20)
+        else if (static_cast<unsigned char>(ch) < 0x20)
         {
+            const auto byte = static_cast<std::byte>(ch);
             output += "\\u00";
-            output += hex[ch >> 4];
-            output += hex[ch & 0x0f];
+            output += hex[std::to_integer<size_t>(byte >> 4)];
+            output += hex[std::to_integer<size_t>(byte & std::byte{0x0f})];
         }
-        else output += static_cast<char>(ch);
+        else output += ch;
     }
     output += '"';
 }
@@ -43,10 +44,10 @@ void appendJsonString(String &output, const String &value)
 void publishCommandResult(BackendAgent *agent, const String &source, const String &commandId,
                          bool ok, const String &detail)
 {
-    DynamicJsonDocument result(512);
+    JsonDocument result;
     result["type"] = "result";
     result["command_id"] = commandId;
-    JsonObject payload = result.createNestedObject("payload");
+    JsonObject payload = result["payload"].to<JsonObject>();
     payload["ok"] = ok;
     payload["detail"] = detail;
     if (ok)
@@ -99,7 +100,9 @@ void appendCanonical(String &output, JsonVariantConst value)
     }
     else
     {
-        serializeJson(value, output);
+        String scalar;
+        serializeJson(value, scalar);
+        output += scalar;
     }
 }
 
@@ -113,7 +116,7 @@ bool verifyEnvelope(JsonObjectConst envelope, const String &key)
     bool first = true;
     for (const char *field : fields)
     {
-        if (!envelope.containsKey(field)) return false;
+        if (envelope[field].isUnbound()) return false;
         if (!first) canonical += ',';
         appendJsonString(canonical, String(field));
         canonical += ':';
@@ -123,27 +126,29 @@ bool verifyEnvelope(JsonObjectConst envelope, const String &key)
     canonical += '}';
     const auto *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if (!info) return false;
-    std::array<uint8_t, 32> digest{};
+    std::array<std::byte, 32> digest{};
     if (mbedtls_md_hmac(info, reinterpret_cast<const uint8_t *>(key.c_str()), key.length(),
-                        reinterpret_cast<const uint8_t *>(canonical.c_str()), canonical.length(), digest.data()) != 0)
+                        reinterpret_cast<const uint8_t *>(canonical.c_str()), canonical.length(),
+                        reinterpret_cast<uint8_t *>(digest.data())) != 0)
         return false;
-    uint8_t mismatch = 0;
-    for (size_t i = 0; i < digest.size(); ++i)
+    static constexpr char hex[] = "0123456789abcdef";
+    std::byte mismatch{};
+    size_t index = 0;
+    for (const auto byte : digest)
     {
-        const char expected = "0123456789abcdef"[(digest[i] >> 4) & 0x0f];
-        const char expectedLow = "0123456789abcdef"[digest[i] & 0x0f];
-        const char high = supplied[i * 2] | 0x20;
-        const char low = supplied[i * 2 + 1] | 0x20;
-        mismatch |= static_cast<uint8_t>(expected ^ high);
-        mismatch |= static_cast<uint8_t>(expectedLow ^ low);
+        const auto expectedHigh = static_cast<std::byte>(hex[std::to_integer<size_t>(byte >> 4)]);
+        const auto expectedLow = static_cast<std::byte>(hex[std::to_integer<size_t>(byte & std::byte{0x0f})]);
+        const auto high = static_cast<std::byte>(supplied[index++]) | std::byte{0x20};
+        const auto low = static_cast<std::byte>(supplied[index++]) | std::byte{0x20};
+        mismatch |= (expectedHigh ^ high) | (expectedLow ^ low);
     }
-    return mismatch == 0;
+    return mismatch == std::byte{};
 }
 }
 
 void BackendAgentCommands::handleCommand(const String &source, const String &message)
 {
-    DynamicJsonDocument envelope(2048);
+    JsonDocument envelope;
     if (deserializeJson(envelope, message) != DeserializationError::Ok || !envelope.is<JsonObject>())
         return;
     const String type = envelope["command_type"] | String(envelope["command"] | "");
