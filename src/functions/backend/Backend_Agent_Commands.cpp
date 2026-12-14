@@ -159,17 +159,20 @@ bool verifyEnvelope(JsonObjectConst envelope, const String &key)
                         reinterpret_cast<const uint8_t *>(canonical.c_str()), canonical.length(),
                         digest.data()) != 0)
         return false;
-    static constexpr char hex[] = "0123456789abcdef";
     std::byte mismatch{};
-    size_t index = 0;
-    for (const auto octet : digest)
+    for (size_t i = 0; i < digest.size(); ++i)
     {
-        const auto byte = static_cast<std::byte>(octet);
-        const auto expectedHigh = static_cast<std::byte>(hex[std::to_integer<size_t>(byte >> 4)]);
-        const auto expectedLow = static_cast<std::byte>(hex[std::to_integer<size_t>(byte & std::byte{0x0f})]);
-        const auto high = static_cast<std::byte>(supplied[index++]) | std::byte{0x20};
-        const auto low = static_cast<std::byte>(supplied[index++]) | std::byte{0x20};
-        mismatch |= (expectedHigh ^ high) | (expectedLow ^ low);
+        const auto digestValue = std::to_integer<unsigned int>(std::byte{digest[i]});
+        const std::byte expected{static_cast<unsigned char>(
+            "0123456789abcdef"[(digestValue >> 4) & 0x0f])};
+        const std::byte expectedLow{static_cast<unsigned char>(
+            "0123456789abcdef"[digestValue & 0x0f])};
+        const std::byte high = std::byte{static_cast<unsigned char>(supplied[i * 2])}
+                               | std::byte{0x20};
+        const std::byte low = std::byte{static_cast<unsigned char>(supplied[i * 2 + 1])}
+                              | std::byte{0x20};
+        mismatch |= expected ^ high;
+        mismatch |= expectedLow ^ low;
     }
     return mismatch == std::byte{};
 }
@@ -183,10 +186,10 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
     const String type = envelope["command_type"] | String(envelope["command"] | "");
     const String commandId = envelope["command_id"] | String();
     const JsonObject payload = envelope["payload"].as<JsonObject>();
-    const String signingKey = isProvisionCommand(type)
-                                  ? String(payload["device_token"] | "")
-                                  : owner_->commandSigningKey_;
-    if (!verifyEnvelope(envelope.as<JsonObjectConst>(), signingKey))
+    if (const String signingKey = isProvisionCommand(type)
+                ? String(payload["device_token"] | "")
+                : owner_->commandSigningKey_;
+        !verifyEnvelope(envelope.as<JsonObjectConst>(), signingKey))
     {
         publishCommandResult(owner_, source, commandId, false, "invalid command signature");
         return;

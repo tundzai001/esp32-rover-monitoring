@@ -68,7 +68,7 @@ namespace
             return;
         std::byte checksum{};
         for (int i = 1; i < checksumMarker; ++i)
-            checksum ^= static_cast<std::byte>(sentence[i]);
+            checksum ^= std::byte{static_cast<unsigned char>(sentence[i])};
         char *end = nullptr;
         if (const auto expected = strtoul(sentence.c_str() + checksumMarker + 1, &end, 16);
             end != sentence.c_str() + checksumMarker + 3 ||
