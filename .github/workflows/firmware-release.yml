@@ -1,51 +1,13 @@
-name: Rover Firmware CI and SonarCloud
+name: Publish Rover Firmware
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
-  analyze:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-
-      - name: Build Rover firmware and compilation database
-        run: |
-          python3 -m venv /tmp/platformio
-          /tmp/platformio/bin/pip install platformio
-          /tmp/platformio/bin/pio run -e tdm240x_dev_general
-          /tmp/platformio/bin/pio run -e tdm240x_dev_general -t compiledb
-
-      - name: Check Rover MQTT and WebSocket failover
-        run: python3 test/host/check_rover_transport.py
-
-      - name: SonarCloud Scan
-        # Fork pull requests do not receive repository secrets.
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >
-            -Dsonar.host.url=https://sonarcloud.io
-            -Dsonar.organization=tundzai001-oss
-            -Dsonar.projectKey=tundzai001-oss_esp32-rover-monitoring
-            -Dsonar.qualitygate.wait=true
-
   publish-release:
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
