@@ -197,7 +197,7 @@ void BackendAgent::publishStatus(bool force)
     {
         delivered = mqttClient().publish(statusTopic().c_str(), payload.c_str(), true);
         // Connect consumes non-retained heartbeat envelopes on /events.
-        const String heartbeat = String("{\"type\":\"heartbeat\",\"payload\":") + payload + "}";
+        const String heartbeat = String(R"({"type":"heartbeat","payload":)") + payload + "}";
         delivered = mqttClient().publish(("pi/devices/" + serial() + "/events").c_str(), heartbeat.c_str(), false);
         if (!delivered || !statusPublishConfirmed_)
         {

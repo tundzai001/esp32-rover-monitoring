@@ -19,6 +19,7 @@ struct String : std::string {
     bool isEmpty() const {return empty();}
     bool startsWith(const char *s) const {return find(s)==0;}
     int indexOf(const char *s) const {return int(find(s));}
+    int indexOf(char c) const {return int(find(c));}
     String substring(int i,int n) const {return substr(i,n);}
     void trim(){if(!empty() && back()=='\r') pop_back();}
     void toLowerCase(){for(auto &c:*this)c=tolower(c);}
@@ -55,18 +56,20 @@ void delay(int){}
 uint32_t millis(){static uint32_t t=0;return ++t;}
 String base64(String){return "test";}
 '''
+header = (root / 'include/functions/gnss/Rover_NTRIP.h').read_text()
+code += header[header.index('struct NtripCasterConfig'):header.index('bool configureRoverNtrip')]
 code += src[src.index('    struct Session'):src.index('    WiFiClient &wifiClient')]
 code += src[src.index('    void disconnect('):src.index('    void sendGga()')]
 code += src[src.index('void loopRoverNtrip()'):src.index('RoverNtripStatus roverNtripStatus()')]
 code += r'''
 int main(){
     auto &s=session();
-    s.host="caster.example";s.mountpoint="M";
+    s.settings.caster.host="caster.example";s.settings.caster.mountpoint="M";
     io.input="ICY 200 OK\r\nabc";
     assert(openStream()&&io.request.startsWith("GET /M HTTP/1.0\r\n"));
     loopRoverNtrip();assert(Serial1.output=="abc");
     assert(io.mirrored=="abc");
-    s.version="2.0";s.username="u";
+    s.settings.caster.version="2.0";s.settings.caster.username="u";
     io.input="HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nxyz\r\n2;ext\r\n12\r\n0\r\n";
     assert(openStream()&&io.request.startsWith("GET /M HTTP/1.1\r\nHost: caster.example:2101\r\nNtrip-Version: Ntrip/2.0\r\n"));
     assert(io.request.indexOf("Authorization: Basic test")>0);

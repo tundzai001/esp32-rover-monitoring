@@ -4,7 +4,7 @@
 #include <esp_crt_bundle.h>
 
 // One verified TLS session over an already connected WiFi or TinyGSM socket.
-extern const uint8_t mqttRoots[] asm("_binary_mqtt_roots_bundle_start");
+extern const uint8_t mqttRootsStart asm("_binary_mqtt_roots_bundle_start");
 class DataTlsClient final : public Client
 {
     Client *socket = nullptr;
@@ -12,13 +12,13 @@ class DataTlsClient final : public Client
     mbedtls_ssl_config config{};
     int cached = -1;
 
-    static int receive(void *ctx, unsigned char *buf, size_t len)
+    static int receive(void *ctx, unsigned char *buf, size_t len) // NOSONAR: mbedTLS BIO callback ABI requires void*.
     {
         auto &link = *static_cast<Client *>(ctx);
         if (!link.available()) return link.connected() ? MBEDTLS_ERR_SSL_WANT_READ : 0;
         return link.read(buf, len);
     }
-    static int sendBytes(void *ctx, const unsigned char *buf, size_t len)
+    static int sendBytes(void *ctx, const unsigned char *buf, size_t len) // NOSONAR: mbedTLS BIO callback ABI requires void*.
     {
         size_t n = static_cast<Client *>(ctx)->write(buf, len);
         return n ? int(n) : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
@@ -30,11 +30,11 @@ class DataTlsClient final : public Client
         if (mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_CLIENT,
             MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT)) return false;
         mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_REQUIRED);
-        mbedtls_ssl_conf_rng(&config, [](void *, unsigned char *buf, size_t n) {
+        mbedtls_ssl_conf_rng(&config, [](void *, unsigned char *buf, size_t n) { // NOSONAR: mbedTLS RNG callback ABI requires void*.
             esp_fill_random(buf, n);
             return 0;
         }, nullptr);
-        arduino_esp_crt_bundle_set(mqttRoots);
+        arduino_esp_crt_bundle_set(&mqttRootsStart);
         if (arduino_esp_crt_bundle_attach(&config) != ESP_OK ||
             mbedtls_ssl_setup(&ssl, &config) || mbedtls_ssl_set_hostname(&ssl, host)) return false;
         mbedtls_ssl_set_bio(&ssl, socket, sendBytes, receive, nullptr);
@@ -68,7 +68,7 @@ public:
         mbedtls_ssl_config_free(&config);
     }
     uint8_t connected() override { return socket && socket->connected(); }
-    operator bool() override { return connected(); }
+    explicit operator bool() override { return connected(); }
     void flush() override { if (socket) socket->flush(); }
     size_t write(uint8_t b) override { return write(&b, 1); }
     size_t write(const uint8_t *data, size_t len) override

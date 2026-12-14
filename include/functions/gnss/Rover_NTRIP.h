@@ -21,8 +21,33 @@ struct RoverNtripStatus
     bool passwordConfigured = false;
 };
 
-bool configureRoverNtrip(const String &host, uint16_t port, const String &username,
-                         const String &password, const String &mountpoint, const String &version, const String &broker, uint16_t brokerPort, const String &mqttUser, const String &mqttPass, const String &topic, bool dataTls);
+struct NtripCasterConfig
+{
+    String host;
+    uint16_t port = 2101;
+    String username;
+    String password;
+    String mountpoint;
+    String version = "1.0";
+};
+
+struct RoverDataBrokerConfig
+{
+    String host;
+    uint16_t port = 1883;
+    String username;
+    String password;
+    String topic;
+    bool tls = false;
+};
+
+struct RoverNtripConfig
+{
+    NtripCasterConfig caster;
+    RoverDataBrokerConfig broker;
+};
+
+bool configureRoverNtrip(const RoverNtripConfig &settings);
 void loopRoverNtrip();
 bool usesDataBroker();
 void serviceDataBroker(const String &serial);

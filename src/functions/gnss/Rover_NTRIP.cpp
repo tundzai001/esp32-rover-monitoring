@@ -20,18 +20,10 @@ namespace
 {
     struct Session
     {
-        String version = "1.0";
-        String broker, mqttUser, mqttPass, topic;
-        bool dataTls = false;
-        uint16_t brokerPort = 1883;
+        RoverNtripConfig settings;
         bool chunked = false;
         size_t remaining = 0;
-        String host;
-        String username;
-        String password;
-        String mountpoint;
         String state = "Chưa cấu hình";
-        uint16_t port = 2101;
         uint32_t bytes = 0;
         uint32_t retryAt = 0;
         uint32_t lastGgaAt = 0;
@@ -70,8 +62,17 @@ namespace
         return mqtt;
     }
 
-    uint32_t dataRetryAt = 0;
-    bool dataWifi = false;
+    struct DataBrokerConnection
+    {
+        uint32_t retryAt = 0;
+        bool wifi = false;
+    };
+
+    DataBrokerConnection &dataBrokerConnection()
+    {
+        static DataBrokerConnection state;
+        return state;
+    }
 
     String base64(const String &plain)
     {
@@ -92,6 +93,28 @@ namespace
         session().retryAt = millis() + 5000UL;
     }
 
+    bool hasLineBreak(const String &value)
+    {
+        return value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0;
+    }
+
+    bool readHttpHeaders(Client &stream, uint32_t started, bool &chunked)
+    {
+        for (;;)
+        {
+            String line = stream.readStringUntil('\n');
+            if (line == "\r")
+            {
+                return true;
+            }
+            line.toLowerCase();
+            if (line.isEmpty() || millis() - started > 8000 || line.indexOf("sourcetable") >= 0)
+                return false;
+            if (line.startsWith("transfer-encoding:") && line.indexOf("chunked") >= 0)
+                chunked = true;
+        }
+    }
+
     bool openStream()
     {
         auto &s = session();
@@ -99,27 +122,27 @@ namespace
         wifiClient().stop();
         gsmClient().stop();
         stream.setTimeout(3000);
-        if (!stream.connect(s.host.c_str(), s.port))
+        if (!stream.connect(s.settings.caster.host.c_str(), s.settings.caster.port))
         {
             s.state = "Không kết nối được caster";
             s.retryAt = millis() + 5000UL;
             return false;
         }
-        const String auth = base64(s.username + ":" + s.password);
+        const String auth = base64(s.settings.caster.username + ":" + s.settings.caster.password);
         if (auth.isEmpty())
         {
             disconnect("Lỗi mã hóa xác thực");
             return false;
         }
 
-        const bool v2 = s.version == "2.0";
-        String request = "GET /" + s.mountpoint;
+        const bool v2 = s.settings.caster.version == "2.0";
+        String request = "GET /" + s.settings.caster.mountpoint;
         if (v2)
-            request += " HTTP/1.1\r\nHost: " + s.host + ":" + String(s.port) + "\r\nNtrip-Version: Ntrip/2.0\r\n";
+            request += " HTTP/1.1\r\nHost: " + s.settings.caster.host + ":" + String(s.settings.caster.port) + "\r\nNtrip-Version: Ntrip/2.0\r\n";
         else
             request += " HTTP/1.0\r\n";
         request += "User-Agent: NTRIP Aitogy-Rover/2\r\n";
-        if (!s.username.isEmpty() || !s.password.isEmpty())
+        if (!s.settings.caster.username.isEmpty() || !s.settings.caster.password.isEmpty())
             request += "Authorization: Basic " + auth + "\r\n";
         request += "Accept: */*\r\nConnection: close\r\n\r\n";
         if (stream.print(request) != request.length())
@@ -154,21 +177,10 @@ namespace
         }
         s.chunked = false;
         s.remaining = 0;
-        if (firstLine.startsWith("HTTP/"))
+        if (firstLine.startsWith("HTTP/") && !readHttpHeaders(stream, started, s.chunked))
         {
-            for (;;)
-            {
-                String line = stream.readStringUntil('\n');
-                if (line == "\r") break;
-                line.toLowerCase();
-                if (line.isEmpty() || millis() - started > 8000 || line.indexOf("sourcetable") >= 0)
-                {
-                    disconnect("Phản hồi caster không hợp lệ");
-                    return false;
-                }
-                if (line.startsWith("transfer-encoding:") && line.indexOf("chunked") >= 0)
-                    s.chunked = true;
-            }
+            disconnect("Phản hồi caster không hợp lệ");
+            return false;
         }
         s.connected = true;
         s.wifiTransport = isWifiConnection();
@@ -200,37 +212,37 @@ namespace
             !serialized.isEmpty() && deserializeJson(config, serialized) == DeserializationError::Ok)
         {
             s.routingKnown = true;
-            s.version = config["version"] | "1.0";
-            s.broker = config["data_host"] | "";
-            s.brokerPort = config["data_port"] | 1883;
-            s.mqttUser = config["data_username"] | "";
-            s.mqttPass = config["data_password"] | "";
-            s.dataTls = config["data_tls"] | false;
-            s.topic = config["data_topic"] | "";
-            s.host = config["host"] | "";
-            s.port = config["port"] | (uint16_t)2101;
-            s.username = config["username"] | "";
-            s.password = config["password"] | "";
-            s.mountpoint = config["mountpoint"] | "";
-            s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
+            s.settings.caster.version = config["version"] | "1.0";
+            s.settings.broker.host = config["data_host"] | "";
+            s.settings.broker.port = config["data_port"] | 1883;
+            s.settings.broker.username = config["data_username"] | "";
+            s.settings.broker.password = config["data_password"] | "";
+            s.settings.broker.tls = config["data_tls"] | false;
+            s.settings.broker.topic = config["data_topic"] | "";
+            s.settings.caster.host = config["host"] | "";
+            s.settings.caster.port = config["port"] | (uint16_t)2101;
+            s.settings.caster.username = config["username"] | "";
+            s.settings.caster.password = config["password"] | "";
+            s.settings.caster.mountpoint = config["mountpoint"] | "";
+            s.configured = !s.settings.caster.host.isEmpty() && !s.settings.caster.mountpoint.isEmpty();
         }
         else if (s.routingKnown && store.getBool("NTRIP_ENABLED", false))
         {
             // Migrate the earlier per-key settings into one replaceable config blob.
-            s.host = store.getString("NTRIP_HOST", "");
-            s.port = store.getUShort("NTRIP_PORT", 2101);
-            s.username = store.getString("NTRIP_USER", "");
-            s.password = store.getString("NTRIP_PASS", "");
-            s.mountpoint = store.getString("NTRIP_MOUNT", "");
-            s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
+            s.settings.caster.host = store.getString("NTRIP_HOST", "");
+            s.settings.caster.port = store.getUShort("NTRIP_PORT", 2101);
+            s.settings.caster.username = store.getString("NTRIP_USER", "");
+            s.settings.caster.password = store.getString("NTRIP_PASS", "");
+            s.settings.caster.mountpoint = store.getString("NTRIP_MOUNT", "");
+            s.configured = !s.settings.caster.host.isEmpty() && !s.settings.caster.mountpoint.isEmpty();
             if (s.configured)
             {
                 JsonDocument migrated;
-                migrated["host"] = s.host;
-                migrated["port"] = s.port;
-                migrated["username"] = s.username;
-                migrated["password"] = s.password;
-                migrated["mountpoint"] = s.mountpoint;
+                migrated["host"] = s.settings.caster.host;
+                migrated["port"] = s.settings.caster.port;
+                migrated["username"] = s.settings.caster.username;
+                migrated["password"] = s.settings.caster.password;
+                migrated["mountpoint"] = s.settings.caster.mountpoint;
                 String encoded;
                 serializeJson(migrated, encoded);
                 if (store.putString("NTRIP_CONFIG", encoded) == encoded.length())
@@ -249,32 +261,32 @@ namespace
     }
 }
 
-bool configureRoverNtrip(const String &host, uint16_t port, const String &username,
-                         const String &password, const String &mountpoint, const String &version, const String &broker, uint16_t brokerPort, const String &mqttUser, const String &mqttPass, const String &topic, bool dataTls)
+bool configureRoverNtrip(const RoverNtripConfig &settings)
 {
-    if ((version != "1.0" && version != "2.0") || !brokerPort || host.isEmpty() || mountpoint.isEmpty() || port == 0 ||
-        host.indexOf('\r') >= 0 || host.indexOf('\n') >= 0 ||
-        username.indexOf('\r') >= 0 || username.indexOf('\n') >= 0 ||
-        password.indexOf('\r') >= 0 || password.indexOf('\n') >= 0 ||
-        mountpoint.indexOf('\r') >= 0 || mountpoint.indexOf('\n') >= 0)
+    const auto &caster = settings.caster;
+    const auto &broker = settings.broker;
+    if ((caster.version != "1.0" && caster.version != "2.0") || !broker.port ||
+        caster.host.isEmpty() || caster.mountpoint.isEmpty() || caster.port == 0 ||
+        hasLineBreak(caster.host) || hasLineBreak(caster.username) ||
+        hasLineBreak(caster.password) || hasLineBreak(caster.mountpoint))
         return false;
 
     auto &s = session();
     Preferences store;
     if (!store.begin("myPrefs", false)) return false;
     JsonDocument config;
-    config["version"] = version;
-    config["data_host"] = broker;
-    config["data_port"] = brokerPort;
-    config["data_username"] = mqttUser;
-    config["data_password"] = mqttPass;
-    config["data_topic"] = topic;
-    config["data_tls"] = dataTls;
-    config["host"] = host;
-    config["port"] = port;
-    config["username"] = username;
-    config["password"] = password;
-    config["mountpoint"] = mountpoint;
+    config["version"] = caster.version;
+    config["data_host"] = broker.host;
+    config["data_port"] = broker.port;
+    config["data_username"] = broker.username;
+    config["data_password"] = broker.password;
+    config["data_topic"] = broker.topic;
+    config["data_tls"] = broker.tls;
+    config["host"] = caster.host;
+    config["port"] = caster.port;
+    config["username"] = caster.username;
+    config["password"] = caster.password;
+    config["mountpoint"] = caster.mountpoint;
     if (config.overflowed()) { store.end(); return false; }
     String serialized;
     serializeJson(config, serialized);
@@ -292,21 +304,10 @@ bool configureRoverNtrip(const String &host, uint16_t port, const String &userna
     if (!saved) return false;
     wifiClient().stop();
     gsmClient().stop();
-    if (!s.broker.isEmpty() && dataClient().connected()) dataClient().disconnect();
-    dataRetryAt = 0;
+    if (!s.settings.broker.host.isEmpty() && dataClient().connected()) dataClient().disconnect();
+    dataBrokerConnection().retryAt = 0;
     s.routingKnown = true;
-    s.version = version;
-    s.broker = broker;
-    s.brokerPort = brokerPort;
-    s.mqttUser = mqttUser;
-    s.mqttPass = mqttPass;
-    s.topic = topic;
-    s.dataTls = dataTls;
-    s.host = host;
-    s.port = port;
-    s.username = username;
-    s.password = password;
-    s.mountpoint = mountpoint;
+    s.settings = settings;
     s.configured = true;
     s.connected = false;
     s.state = "Đang kết nối caster";
@@ -363,54 +364,55 @@ RoverNtripStatus roverNtripStatus()
 {
     const auto &s = session();
     RoverNtripStatus status;
-    status.version = s.version;
-    status.broker = s.broker;
-    status.brokerPort = s.brokerPort;
-    status.dataTls = s.dataTls;
+    status.version = s.settings.caster.version;
+    status.broker = s.settings.broker.host;
+    status.brokerPort = s.settings.broker.port;
+    status.dataTls = s.settings.broker.tls;
     status.dataConnected = usesDataBroker() && dataClient().connected();
     status.configured = s.configured;
     status.connected = s.connected;
     status.correctionBytes = s.bytes;
     status.state = s.state;
-    status.host = s.host;
-    status.port = s.port;
-    status.mountpoint = s.mountpoint;
-    status.usernameConfigured = !s.username.isEmpty();
-    status.passwordConfigured = !s.password.isEmpty();
+    status.host = s.settings.caster.host;
+    status.port = s.settings.caster.port;
+    status.mountpoint = s.settings.caster.mountpoint;
+    status.usernameConfigured = !s.settings.caster.username.isEmpty();
+    status.passwordConfigured = !s.settings.caster.password.isEmpty();
     return status;
 }
 
 bool usesDataBroker()
 {
-    return !session().routingKnown || !session().broker.isEmpty();
+    return !session().routingKnown || !session().settings.broker.host.isEmpty();
 }
 
 static bool ensureDataBroker(const String &serial)
 {
-    if (!session().routingKnown || session().broker.isEmpty()) return false;
+    if (!session().routingKnown || session().settings.broker.host.isEmpty()) return false;
     static WiFiClient wifi;
     static TinyGsmClient cellular(getModem(), 2);
     auto &mqtt = dataClient();
     const auto &s = session();
     const bool useWifi = isWifiConnection();
-    if (dataWifi != useWifi)
+    auto &connection = dataBrokerConnection();
+    if (connection.wifi != useWifi)
     {
         if (mqtt.connected()) mqtt.disconnect();
-        dataWifi = useWifi;
-        dataRetryAt = 0;
+        connection.wifi = useWifi;
+        connection.retryAt = 0;
     }
     if (!mqtt.connected())
     {
-        if (dataRetryAt && int32_t(millis() - dataRetryAt) < 0) return false;
-        dataRetryAt = millis() + 15000;
+        if (connection.retryAt && int32_t(millis() - connection.retryAt) < 0) return false;
+        connection.retryAt = millis() + 15000;
         Client &link = useWifi ? static_cast<Client &>(wifi) : static_cast<Client &>(cellular);
         static DataTlsClient tls;
         tls.stop();
-        mqtt.setClient(s.dataTls ? static_cast<Client &>(tls) : link).setServer(s.broker.c_str(), s.brokerPort).setSocketTimeout(3);
+        mqtt.setClient(s.settings.broker.tls ? static_cast<Client &>(tls) : link).setServer(s.settings.broker.host.c_str(), s.settings.broker.port).setSocketTimeout(3);
         if (!mqtt.setBufferSize(2048)) return false;
-        const bool ready = useWifi ? wifi.connect(s.broker.c_str(), s.brokerPort, 2500)
-                                   : cellular.connect(s.broker.c_str(), s.brokerPort, 3);
-        if (!ready || (s.dataTls && !tls.start(link, s.broker.c_str())) || !mqtt.connect(("data-" + serial).c_str(), s.mqttUser.isEmpty() ? nullptr : s.mqttUser.c_str(), s.mqttPass.c_str()))
+        const bool ready = useWifi ? wifi.connect(s.settings.broker.host.c_str(), s.settings.broker.port, 2500)
+                                   : cellular.connect(s.settings.broker.host.c_str(), s.settings.broker.port, 3);
+        if (!ready || (s.settings.broker.tls && !tls.start(link, s.settings.broker.host.c_str())) || !mqtt.connect(("data-" + serial).c_str(), s.settings.broker.username.isEmpty() ? nullptr : s.settings.broker.username.c_str(), s.settings.broker.password.c_str()))
         {
             tls.stop();
             link.stop();
@@ -429,6 +431,6 @@ bool publishRoverData(const String &serial, const uint8_t *data, size_t length)
 {
     const auto &s = session();
     if (!dataClient().connected()) return false;
-    const String topic = s.topic.isEmpty() ? "device/" + serial + "/raw_data" : s.topic;
+    const String topic = s.settings.broker.topic.isEmpty() ? "device/" + serial + "/raw_data" : s.settings.broker.topic;
     return dataClient().publish(topic.c_str(), data, length);
 }

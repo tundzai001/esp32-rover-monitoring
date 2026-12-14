@@ -106,6 +106,12 @@ void appendCanonical(String &output, JsonVariantConst value)
     }
 }
 
+bool validWebsocketUrl(const String &url)
+{
+    return url.startsWith("wss://") && url.length() <= 512 &&
+           url.indexOf('\r') < 0 && url.indexOf('\n') < 0;
+}
+
 bool verifyEnvelope(JsonObjectConst envelope, const String &key)
 {
     const String supplied = envelope["signature"] | String();
@@ -167,17 +173,15 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
     if (type == "rover.ntrip.configure")
     {
         const String name = payload["name"] | String();
-        const String host = payload["host"] | String();
-        const uint16_t port = payload["port"] | 0;
-        const String username = payload["username"] | String();
-        const String password = payload["password"] | String();
-        const String mountpoint = payload["mountpoint"] | String();
+        const RoverNtripConfig settings{
+            {payload["host"] | String(), payload["port"] | uint16_t{0},
+             payload["username"] | String(), payload["password"] | String(),
+             payload["mountpoint"] | String(), payload["ntrip_version"] | "1.0"},
+            {payload["data_host"] | "", payload["data_port"] | uint16_t{1883},
+             payload["data_username"] | "", payload["data_password"] | "",
+             payload["data_topic"] | "", payload["data_tls"] | false}};
         const String websocketBaseUrl = payload["websocket_base_url"] | owner_->websocketUrl_;
-        if (name.isEmpty() || !websocketBaseUrl.startsWith("wss://") || websocketBaseUrl.length() > 512 ||
-            websocketBaseUrl.indexOf('\r') >= 0 || websocketBaseUrl.indexOf('\n') >= 0 ||
-            !configureRoverNtrip(host, port, username, password, mountpoint,
-                payload["ntrip_version"] | "1.0", payload["data_host"] | "", payload["data_port"] | 1883,
-                payload["data_username"] | "", payload["data_password"] | "", payload["data_topic"] | "", payload["data_tls"] | false))
+        if (name.isEmpty() || !validWebsocketUrl(websocketBaseUrl) || !configureRoverNtrip(settings))
         {
             publishCommandResult(owner_, source, commandId, false, "invalid Rover configuration or NVS write failed");
             return;
@@ -234,8 +238,7 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
     const String provisionSigningKey = payload["command_signing_key"] | String();
     const String websocketBaseUrl = payload["websocket_base_url"] | String();
     if (name.isEmpty() || deviceToken.isEmpty() || provisionSigningKey.length() != 64 ||
-        !websocketBaseUrl.startsWith("wss://") ||
-        websocketBaseUrl.length() > 512 || websocketBaseUrl.indexOf('\r') >= 0 || websocketBaseUrl.indexOf('\n') >= 0)
+        !validWebsocketUrl(websocketBaseUrl))
     {
         publishCommandResult(owner_, source, commandId, false, "incomplete Rover provisioning data");
         return;
