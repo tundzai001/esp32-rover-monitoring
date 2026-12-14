@@ -56,15 +56,6 @@ namespace
         portEXIT_CRITICAL(&telemetryMux());
     }
 
-    void publishNmeaSentence(const String &rawSentence)
-    {
-        auto outbound = rawSentence;
-        outbound.trim();
-        outbound += "\r\n";
-        backendAgent().enqueueNmea(reinterpret_cast<const uint8_t *>(outbound.c_str()),
-                                 outbound.length());
-    }
-
 /** @brief Implements parseNmeaSentence. */
     void parseNmeaSentence(const String &rawSentence)
     {
@@ -92,7 +83,7 @@ namespace
             telemetryState().lastGgaMs = millis();
             portEXIT_CRITICAL(&telemetryMux());
         }
-        publishNmeaSentence(rawSentence);
+
     }
 
 /** @brief Implements processUbxHeaderByte. */
@@ -186,6 +177,7 @@ void receiveNmeaFromGnss()
             reinterpret_cast<char *>(buffer.data()), bytesToRead);
         if (bytesRead == 0)
             break;
+        backendAgent().enqueueNmea(buffer.data(), bytesRead);
         noteInputBytes(bytesRead);
         for (size_t i = 0; i < bytesRead; ++i)
             consumeByte(buffer[i]);

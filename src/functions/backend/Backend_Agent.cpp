@@ -196,6 +196,9 @@ void BackendAgent::publishStatus(bool force)
     if (mqttConnected())
     {
         delivered = mqttClient().publish(statusTopic().c_str(), payload.c_str(), true);
+        // Connect consumes non-retained heartbeat envelopes on /events.
+        const String heartbeat = String("{\"type\":\"heartbeat\",\"payload\":") + payload + "}";
+        delivered = mqttClient().publish(("pi/devices/" + serial() + "/events").c_str(), heartbeat.c_str(), false);
         if (!delivered || !statusPublishConfirmed_)
         {
             Serial.printf("[BACKEND][MQTT] STATUS %s topic=%s bytes=%u\n",
@@ -254,9 +257,8 @@ void BackendAgent::enqueueNmea(const uint8_t *data, size_t length)
     if (!nmeaQueue_ || !data || length == 0)
         return;
     NmeaPacket packet;
-    packet.length = static_cast<uint16_t>(min(length, MAX_NMEA_PACKET - 1));
+    packet.length = static_cast<uint16_t>(min(length, MAX_NMEA_PACKET));
     memcpy(packet.data.data(), data, packet.length);
-    packet.data[packet.length] = 0;
     if (xQueueSend(nmeaQueue_, &packet, 0) != pdTRUE)
     {
         NmeaPacket discarded;
@@ -270,22 +272,9 @@ void BackendAgentTransport::drainDataQueues()
     NmeaPacket nmea;
     while (owner_->nmeaQueue_ && xQueueReceive(owner_->nmeaQueue_, &nmea, 0) == pdTRUE)
     {
-        auto delivered = false;
-        if (owner_->mqttConnected())
-        {
-            delivered = mqttClient().publish(owner_->rawDataTopic().c_str(), nmea.data.data(), nmea.length);
-        }
-        if (!delivered && owner_->websocketConnected())
-        {
-            JsonDocument message;
-            message["type"] = "event";
-            message["event_type"] = "gnss.nmea";
-            message["payload"]["nmea"] = reinterpret_cast<const char *>(nmea.data.data());
-            String serialized;
-            serializeJson(message, serialized);
-            delivered = owner_->websocket_->sendText(serialized);
-        }
-        if (!delivered)
+        // Only the configured data broker may receive GNSS packets.
+        if (!usesDataBroker()) continue;
+        if (!publishRoverData(owner_->serial(), nmea.data.data(), nmea.length))
         {
             // Preserve telemetry across a short transport outage; the queue
             // has a bounded size and enqueueNmea() drops the oldest item when
@@ -350,6 +339,7 @@ void BackendAgent::loop()
         setupWebsocket();
     loopWebsocket();
     loopRoverNtrip();
+    serviceDataBroker(serial());
     drainDataQueues();
     publishStatus(false);
 }

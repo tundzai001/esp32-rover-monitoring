@@ -5,7 +5,10 @@
 #include "hardware/Sim_handler.h"
 #include "hardware/Wifi_handler.h"
 
+#include "functions/backend/Backend_Agent.h"
+#include "functions/gnss/DataTlsClient.h"
 #include <Preferences.h>
+#include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <TinyGsmClient.h>
 #include <mbedtls/base64.h>
@@ -17,6 +20,12 @@ namespace
 {
     struct Session
     {
+        String version = "1.0";
+        String broker, mqttUser, mqttPass, topic;
+        bool dataTls = false;
+        uint16_t brokerPort = 1883;
+        bool chunked = false;
+        size_t remaining = 0;
         String host;
         String username;
         String password;
@@ -26,6 +35,7 @@ namespace
         uint32_t bytes = 0;
         uint32_t retryAt = 0;
         uint32_t lastGgaAt = 0;
+        bool routingKnown = false;
         bool configured = false;
         bool connected = false;
         bool wifiTransport = false;
@@ -54,11 +64,20 @@ namespace
         return isWifiConnection() ? static_cast<Client &>(wifiClient()) : static_cast<Client &>(gsmClient());
     }
 
+    PubSubClient &dataClient()
+    {
+        static PubSubClient mqtt;
+        return mqtt;
+    }
+
+    uint32_t dataRetryAt = 0;
+    bool dataWifi = false;
+
     String base64(const String &plain)
     {
         size_t outputLength = 0;
-        std::array<unsigned char, 384> output{};
-        if (plain.length() >= 280 || mbedtls_base64_encode(output.data(), output.size(), &outputLength,
+        std::array<unsigned char, 576> output{};
+        if (plain.length() >= 425 || mbedtls_base64_encode(output.data(), output.size(), &outputLength,
                 reinterpret_cast<const unsigned char *>(plain.c_str()), plain.length()) != 0)
             return String();
         return String(reinterpret_cast<const char *>(output.data())).substring(0, outputLength);
@@ -93,11 +112,17 @@ namespace
             return false;
         }
 
-        if (const String request = "GET /" + s.mountpoint +
-            " HTTP/1.0\r\nUser-Agent: NTRIP Aitogy-Rover/1\r\nAuthorization: Basic " +
-            auth + "\r\nAccept: */*\r\nConnection: Keep-Alive\r\n\r\n";
-            stream.print(request) != request.length()
-        )
+        const bool v2 = s.version == "2.0";
+        String request = "GET /" + s.mountpoint;
+        if (v2)
+            request += " HTTP/1.1\r\nHost: " + s.host + ":" + String(s.port) + "\r\nNtrip-Version: Ntrip/2.0\r\n";
+        else
+            request += " HTTP/1.0\r\n";
+        request += "User-Agent: NTRIP Aitogy-Rover/2\r\n";
+        if (!s.username.isEmpty() || !s.password.isEmpty())
+            request += "Authorization: Basic " + auth + "\r\n";
+        request += "Accept: */*\r\nConnection: close\r\n\r\n";
+        if (stream.print(request) != request.length())
         {
             disconnect("Không gửi được yêu cầu NTRIP");
             return false;
@@ -122,17 +147,28 @@ namespace
                 delay(10);
             }
         }
-        if (!(firstLine.startsWith("ICY 200") || firstLine.indexOf(" 200 ") >= 0))
+        if (!(firstLine.startsWith("ICY 200") || (firstLine.startsWith("HTTP/") && firstLine.indexOf(" 200 ") >= 0)))
         {
             disconnect(firstLine.isEmpty() ? "Caster không phản hồi" : "Caster từ chối: " + firstLine.substring(0, 40));
             return false;
         }
-        // Discard remaining response headers before the binary RTCM stream.
-        uint32_t headerStarted = millis();
-        while (firstLine.startsWith("HTTP/") && millis() - headerStarted < 1000UL && stream.available())
+        s.chunked = false;
+        s.remaining = 0;
+        if (firstLine.startsWith("HTTP/"))
         {
-            String line = stream.readStringUntil('\n');
-            if (line == "\r" || line.isEmpty()) break;
+            for (;;)
+            {
+                String line = stream.readStringUntil('\n');
+                if (line == "\r") break;
+                line.toLowerCase();
+                if (line.isEmpty() || millis() - started > 8000 || line.indexOf("sourcetable") >= 0)
+                {
+                    disconnect("Phản hồi caster không hợp lệ");
+                    return false;
+                }
+                if (line.startsWith("transfer-encoding:") && line.indexOf("chunked") >= 0)
+                    s.chunked = true;
+            }
         }
         s.connected = true;
         s.wifiTransport = isWifiConnection();
@@ -159,9 +195,18 @@ namespace
         Preferences store;
         if (!store.begin("myPrefs", true)) return false;
         String serialized = store.getString("NTRIP_CONFIG", "");
+        s.routingKnown = serialized.isEmpty() && !store.isKey("NTRIP_CONFIG");
         if (JsonDocument config;
             !serialized.isEmpty() && deserializeJson(config, serialized) == DeserializationError::Ok)
         {
+            s.routingKnown = true;
+            s.version = config["version"] | "1.0";
+            s.broker = config["data_host"] | "";
+            s.brokerPort = config["data_port"] | 1883;
+            s.mqttUser = config["data_username"] | "";
+            s.mqttPass = config["data_password"] | "";
+            s.dataTls = config["data_tls"] | false;
+            s.topic = config["data_topic"] | "";
             s.host = config["host"] | "";
             s.port = config["port"] | (uint16_t)2101;
             s.username = config["username"] | "";
@@ -169,7 +214,7 @@ namespace
             s.mountpoint = config["mountpoint"] | "";
             s.configured = !s.host.isEmpty() && !s.mountpoint.isEmpty();
         }
-        else if (store.getBool("NTRIP_ENABLED", false))
+        else if (s.routingKnown && store.getBool("NTRIP_ENABLED", false))
         {
             // Migrate the earlier per-key settings into one replaceable config blob.
             s.host = store.getString("NTRIP_HOST", "");
@@ -205,9 +250,9 @@ namespace
 }
 
 bool configureRoverNtrip(const String &host, uint16_t port, const String &username,
-                         const String &password, const String &mountpoint)
+                         const String &password, const String &mountpoint, const String &version, const String &broker, uint16_t brokerPort, const String &mqttUser, const String &mqttPass, const String &topic, bool dataTls)
 {
-    if (host.isEmpty() || mountpoint.isEmpty() || port == 0 ||
+    if ((version != "1.0" && version != "2.0") || !brokerPort || host.isEmpty() || mountpoint.isEmpty() || port == 0 ||
         host.indexOf('\r') >= 0 || host.indexOf('\n') >= 0 ||
         username.indexOf('\r') >= 0 || username.indexOf('\n') >= 0 ||
         password.indexOf('\r') >= 0 || password.indexOf('\n') >= 0 ||
@@ -215,20 +260,22 @@ bool configureRoverNtrip(const String &host, uint16_t port, const String &userna
         return false;
 
     auto &s = session();
-    s.host = host;
-    s.port = port;
-    s.username = username;
-    s.password = password;
-    s.mountpoint = mountpoint;
-    while (s.mountpoint.startsWith("/")) s.mountpoint.remove(0, 1);
     Preferences store;
     if (!store.begin("myPrefs", false)) return false;
     JsonDocument config;
-    config["host"] = s.host;
-    config["port"] = s.port;
-    config["username"] = s.username;
-    config["password"] = s.password;
-    config["mountpoint"] = s.mountpoint;
+    config["version"] = version;
+    config["data_host"] = broker;
+    config["data_port"] = brokerPort;
+    config["data_username"] = mqttUser;
+    config["data_password"] = mqttPass;
+    config["data_topic"] = topic;
+    config["data_tls"] = dataTls;
+    config["host"] = host;
+    config["port"] = port;
+    config["username"] = username;
+    config["password"] = password;
+    config["mountpoint"] = mountpoint;
+    if (config.overflowed()) { store.end(); return false; }
     String serialized;
     serializeJson(config, serialized);
     const bool saved = store.putString("NTRIP_CONFIG", serialized) == serialized.length();
@@ -245,6 +292,21 @@ bool configureRoverNtrip(const String &host, uint16_t port, const String &userna
     if (!saved) return false;
     wifiClient().stop();
     gsmClient().stop();
+    if (!s.broker.isEmpty() && dataClient().connected()) dataClient().disconnect();
+    dataRetryAt = 0;
+    s.routingKnown = true;
+    s.version = version;
+    s.broker = broker;
+    s.brokerPort = brokerPort;
+    s.mqttUser = mqttUser;
+    s.mqttPass = mqttPass;
+    s.topic = topic;
+    s.dataTls = dataTls;
+    s.host = host;
+    s.port = port;
+    s.username = username;
+    s.password = password;
+    s.mountpoint = mountpoint;
     s.configured = true;
     s.connected = false;
     s.state = "Đang kết nối caster";
@@ -256,6 +318,7 @@ void loopRoverNtrip()
 {
     auto &s = session();
     if (!loadConfiguration()) return;
+
     if (s.connected && s.wifiTransport != isWifiConnection())
     {
         disconnect("Mạng Rover đã chuyển đổi");
@@ -275,9 +338,23 @@ void loopRoverNtrip()
     sendGga();
     if (stream.available() <= 0) return;
     std::array<uint8_t, 512> buffer{};
-    const int received = stream.read(buffer.data(), std::min(static_cast<size_t>(stream.available()), buffer.size()));
+    if (s.chunked && !s.remaining)
+    {
+        String line = stream.readStringUntil('\n');
+        if (line == "\r") return;
+        char *end = nullptr;
+        s.remaining = strtoul(line.c_str(), &end, 16);
+        if (!s.remaining || end == line.c_str() || (*end != ';' && *end != '\r'))
+            disconnect("Kết thúc luồng NTRIP");
+        return;
+    }
+    size_t count = std::min(static_cast<size_t>(stream.available()), buffer.size());
+    if (s.chunked) count = std::min(count, s.remaining);
+    const int received = stream.read(buffer.data(), count);
     if (received <= 0) return;
+    if (s.chunked) s.remaining -= received;
     const size_t written = Serial1.write(buffer.data(), static_cast<size_t>(received));
+    backendAgent().enqueueNmea(buffer.data(), static_cast<size_t>(received));
     s.bytes += static_cast<uint32_t>(received);
     if (written != static_cast<size_t>(received)) disconnect("Lỗi ghi RTCM vào UART GNSS");
 }
@@ -286,6 +363,11 @@ RoverNtripStatus roverNtripStatus()
 {
     const auto &s = session();
     RoverNtripStatus status;
+    status.version = s.version;
+    status.broker = s.broker;
+    status.brokerPort = s.brokerPort;
+    status.dataTls = s.dataTls;
+    status.dataConnected = usesDataBroker() && dataClient().connected();
     status.configured = s.configured;
     status.connected = s.connected;
     status.correctionBytes = s.bytes;
@@ -296,4 +378,57 @@ RoverNtripStatus roverNtripStatus()
     status.usernameConfigured = !s.username.isEmpty();
     status.passwordConfigured = !s.password.isEmpty();
     return status;
+}
+
+bool usesDataBroker()
+{
+    return !session().routingKnown || !session().broker.isEmpty();
+}
+
+static bool ensureDataBroker(const String &serial)
+{
+    if (!session().routingKnown || session().broker.isEmpty()) return false;
+    static WiFiClient wifi;
+    static TinyGsmClient cellular(getModem(), 2);
+    auto &mqtt = dataClient();
+    const auto &s = session();
+    const bool useWifi = isWifiConnection();
+    if (dataWifi != useWifi)
+    {
+        if (mqtt.connected()) mqtt.disconnect();
+        dataWifi = useWifi;
+        dataRetryAt = 0;
+    }
+    if (!mqtt.connected())
+    {
+        if (dataRetryAt && int32_t(millis() - dataRetryAt) < 0) return false;
+        dataRetryAt = millis() + 15000;
+        Client &link = useWifi ? static_cast<Client &>(wifi) : static_cast<Client &>(cellular);
+        static DataTlsClient tls;
+        tls.stop();
+        mqtt.setClient(s.dataTls ? static_cast<Client &>(tls) : link).setServer(s.broker.c_str(), s.brokerPort).setSocketTimeout(3);
+        if (!mqtt.setBufferSize(2048)) return false;
+        const bool ready = useWifi ? wifi.connect(s.broker.c_str(), s.brokerPort, 2500)
+                                   : cellular.connect(s.broker.c_str(), s.brokerPort, 3);
+        if (!ready || (s.dataTls && !tls.start(link, s.broker.c_str())) || !mqtt.connect(("data-" + serial).c_str(), s.mqttUser.isEmpty() ? nullptr : s.mqttUser.c_str(), s.mqttPass.c_str()))
+        {
+            tls.stop();
+            link.stop();
+            return false;
+        }
+    }
+    return true;
+}
+
+void serviceDataBroker(const String &serial)
+{
+    if (ensureDataBroker(serial)) dataClient().loop();
+}
+
+bool publishRoverData(const String &serial, const uint8_t *data, size_t length)
+{
+    const auto &s = session();
+    if (!dataClient().connected()) return false;
+    const String topic = s.topic.isEmpty() ? "device/" + serial + "/raw_data" : s.topic;
+    return dataClient().publish(topic.c_str(), data, length);
 }

@@ -70,6 +70,13 @@ void BackendAgentStatus::appendResourceInfo(JsonObject system, const String &tim
     system["timestamp"] = timestamp.toInt();
     const auto ntrip = roverNtripStatus();
     JsonObject ntripInfo = system["ntrip"].to<JsonObject>();
+    ntripInfo["version"] = ntrip.version;
+    system["data_mqtt"]["rtcm_supported"] = true;
+    system["data_mqtt"]["tls_supported"] = true;
+    system["data_mqtt"]["tls"] = ntrip.dataTls;
+    system["data_mqtt"]["host"] = ntrip.broker;
+    system["data_mqtt"]["port"] = ntrip.brokerPort;
+    system["data_mqtt"]["connected"] = ntrip.dataConnected;
     ntripInfo["configured"] = ntrip.configured;
     ntripInfo["connected"] = ntrip.connected;
     ntripInfo["correction_bytes"] = ntrip.correctionBytes;

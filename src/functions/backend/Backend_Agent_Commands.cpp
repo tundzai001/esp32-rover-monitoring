@@ -175,20 +175,23 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
         const String websocketBaseUrl = payload["websocket_base_url"] | owner_->websocketUrl_;
         if (name.isEmpty() || !websocketBaseUrl.startsWith("wss://") || websocketBaseUrl.length() > 512 ||
             websocketBaseUrl.indexOf('\r') >= 0 || websocketBaseUrl.indexOf('\n') >= 0 ||
-            !configureRoverNtrip(host, port, username, password, mountpoint))
+            !configureRoverNtrip(host, port, username, password, mountpoint,
+                payload["ntrip_version"] | "1.0", payload["data_host"] | "", payload["data_port"] | 1883,
+                payload["data_username"] | "", payload["data_password"] | "", payload["data_topic"] | "", payload["data_tls"] | false))
         {
             publishCommandResult(owner_, source, commandId, false, "invalid Rover configuration or NVS write failed");
             return;
         }
         owner_->deviceName_ = name;
+        const bool websocketChanged = owner_->websocketUrl_ != websocketBaseUrl;
         owner_->websocketUrl_ = websocketBaseUrl;
         if (!owner_->saveStatePreferences())
         {
             publishCommandResult(owner_, source, commandId, false, "could not persist Rover settings");
             return;
         }
-        owner_->refreshWebsocket();
         publishCommandResult(owner_, source, commandId, true, "Rover settings saved");
+        if (websocketChanged) owner_->refreshWebsocket();
         return;
     }
     if (type == "device.rename")

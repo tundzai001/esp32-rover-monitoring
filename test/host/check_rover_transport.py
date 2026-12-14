@@ -25,18 +25,25 @@ int xQueueReceive(Queue *q, NmeaPacket *p, int) {
 int xQueueSendToFront(Queue *q, NmeaPacket *p, int) { q->push_front(*p); return pdTRUE; }
 struct Mqtt {
     bool up = true, accept = true;
-    int calls = 0; String topic, payload;
+    int calls = 0; String topic; std::string payload;
     bool publish(const char *t, const uint8_t *p, size_t n) {
-        ++calls; topic = t; payload = std::string(reinterpret_cast<const char *>(p), n).c_str(); return accept;
+        ++calls; topic = t; payload = std::string(reinterpret_cast<const char *>(p), n); return accept;
     }
 } mqtt;
 Mqtt &mqttClient() { return mqtt; }
+Mqtt data;
+bool separate = false;
+bool usesDataBroker() { return separate; }
+bool publishRoverData(const String &serial, const uint8_t *bytes, size_t length) {
+    return data.publish(serial.c_str(), bytes, length);
+}
 struct Socket {
     bool up = true, accept = true; int calls = 0; String payload;
     bool sendText(const String &p) { ++calls; payload = p; return accept; }
 } socket;
 struct Owner {
     Queue *nmeaQueue_; Socket *websocket_ = &socket; String serialNumber_ = "rover-42";
+    String serial() const { return serialNumber_; }
     bool mqttConnected() const { return mqtt.up; }
     bool websocketConnected() const { return socket.up; }
     String rawDataTopic() const { return String("device/") + serialNumber_ + "/raw_data"; }
@@ -54,19 +61,17 @@ int main() {
     packet.length = std::strlen(line); std::memcpy(packet.data.data(), line, packet.length);
     assert(transport.rawDataTopic() == "device/rover-42/raw_data");
     q.push_back(packet); transport.drainDataQueues();
-    assert(q.empty() && mqtt.calls == 1 && socket.calls == 0);
-    assert(mqtt.topic == "device/rover-42/raw_data" && mqtt.payload == line);
-    mqtt.accept = false; q.push_back(packet); transport.drainDataQueues();
-    assert(q.empty() && mqtt.calls == 2 && socket.calls == 1);
-    JsonDocument event; assert(!deserializeJson(event, socket.payload.c_str()));
-    assert(event["type"] == "event" && event["event_type"] == "gnss.nmea");
-    assert(event["payload"]["nmea"] == line);
-    mqtt.up = false; q.push_back(packet); transport.drainDataQueues();
-    assert(q.empty() && mqtt.calls == 2 && socket.calls == 2);
-    socket.accept = false; q.push_back(packet); transport.drainDataQueues();
-    assert(q.size() == 1);
-    mqtt.up = true; mqtt.accept = true; transport.drainDataQueues();
-    assert(q.empty() && mqtt.calls == 3 && socket.calls == 3);
+    assert(q.empty() && mqtt.calls == 0 && socket.calls == 0 && data.calls == 0);
+    separate = true; data.accept = false; socket.accept = true;
+    q.push_back(packet); transport.drainDataQueues();
+    assert(q.size() == 1 && data.calls == 1 && mqtt.calls == 0 && socket.calls == 0);
+    data.accept = true; transport.drainDataQueues();
+    assert(q.empty() && data.calls == 2 && data.payload == line && data.topic == "rover-42");
+    packet.length = 3;
+    packet.data[0] = 0xd3; packet.data[1] = 0; packet.data[2] = 0xff;
+    q.push_back(packet); transport.drainDataQueues();
+    assert(data.payload.size() == 3 && !std::memcmp(data.payload.data(), packet.data.data(), 3));
+    assert(mqtt.calls == 0 && socket.calls == 0);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='rover-transport-') as directory:
@@ -77,4 +82,4 @@ with tempfile.TemporaryDirectory(prefix='rover-transport-') as directory:
                     '-I' + str(root / '.pio/libdeps/tdm240x_dev_general/ArduinoJson/src'),
                     str(path / 'check.cpp'), '-o', str(path / 'check')], check=True)
     subprocess.run([str(path / 'check')], check=True)
-print('PASS: device serial topic, MQTT priority, both WebSocket fallbacks and outage retry')
+print('PASS: device serial topic, separate MQTT routing, disabled publishing and outage retry')
