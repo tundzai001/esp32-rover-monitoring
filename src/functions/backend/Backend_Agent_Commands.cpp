@@ -17,26 +17,27 @@ void appendJsonString(String &output, const String &value)
 {
     static constexpr char hex[] = "0123456789abcdef";
     output += '"';
-    for (const auto ch : value)
+    for (const char character : value)
     {
+        const auto ch = static_cast<uint8_t>(character);
         if (ch == '"' || ch == '\\')
         {
             output += '\\';
-            output += ch;
+            output += static_cast<char>(ch);
         }
         else if (ch == '\b') output += "\\b";
         else if (ch == '\f') output += "\\f";
         else if (ch == '\n') output += "\\n";
         else if (ch == '\r') output += "\\r";
         else if (ch == '\t') output += "\\t";
-        else if (static_cast<unsigned char>(ch) < 0x20)
+        else if (ch < 0x20)
         {
-            const auto byte = static_cast<std::byte>(ch);
             output += "\\u00";
-            output += hex[std::to_integer<size_t>(byte >> 4)];
-            output += hex[std::to_integer<size_t>(byte & std::byte{0x0f})];
+            const std::byte byte{ch};
+            output += hex[std::to_integer<unsigned int>(byte >> 4)];
+            output += hex[std::to_integer<unsigned int>(byte & std::byte{0x0f})];
         }
-        else output += ch;
+        else output += static_cast<char>(ch);
     }
     output += '"';
 }

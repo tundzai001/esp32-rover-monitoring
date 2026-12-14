@@ -163,7 +163,7 @@ String BackendAgentStatus::buildPayload() const
     return output;
 }
 
-String BackendAgentStatus::buildStatusPayload()
+String BackendAgentStatus::buildStatusPayload() const
 {
     return buildPayload();
 }

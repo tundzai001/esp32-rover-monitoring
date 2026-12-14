@@ -105,7 +105,7 @@ private:
 protected:
     void setOwner(BackendAgent *owner) { owner_ = owner; }
 
-    String buildStatusPayload();
+    String buildStatusPayload() const;
     String buildPayload() const;
     String buildLwtPayload() const;
     String statusForPayload() const;
