@@ -106,6 +106,11 @@ void appendCanonical(String &output, JsonVariantConst value)
     }
 }
 
+bool isProvisionCommand(const String &type)
+{
+    return type == "device.provision" || type == "PROVISION_DEVICE";
+}
+
 void resetRover(BackendAgent *agent, const String &source, const String &commandId)
 {
     // Erase both the default NVS partition (network/NTRIP settings) and
@@ -177,7 +182,7 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
     const String type = envelope["command_type"] | String(envelope["command"] | "");
     const String commandId = envelope["command_id"] | String();
     const JsonObject payload = envelope["payload"].as<JsonObject>();
-    const String signingKey = type == "device.provision" || type == "PROVISION_DEVICE"
+    const String signingKey = isProvisionCommand(type)
                                   ? String(payload["device_token"] | "")
                                   : owner_->commandSigningKey_;
     if (!verifyEnvelope(envelope.as<JsonObjectConst>(), signingKey))
@@ -232,7 +237,7 @@ void BackendAgentCommands::handleCommand(const String &source, const String &mes
         resetRover(owner_, source, commandId);
         return;
     }
-    if (type != "device.provision" && type != "PROVISION_DEVICE")
+    if (!isProvisionCommand(type))
     {
         publishCommandResult(owner_, source, commandId, false, "unsupported Rover command");
         return;

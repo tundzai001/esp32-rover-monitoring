@@ -116,8 +116,12 @@ void BackendAgentStatus::appendTransportStatus(JsonDocument &doc,
     JsonObject transport = doc["transport_status"].to<JsonObject>();
     transport["mqtt_connected"] = mqtt;
     transport["websocket_connected"] = websocket;
-    const auto *fallbackChannel = websocket ? "websocket" : "none";
-    transport["active_channel"] = mqtt ? "mqtt" : fallbackChannel;
+    const char *activeChannel = "none";
+    if (mqtt)
+        activeChannel = "mqtt";
+    else if (websocket)
+        activeChannel = "websocket";
+    transport["active_channel"] = activeChannel;
     transport["mqtt_broker"] = readPreference("MQTT_SERVER", MQTT_SERVER);
     transport["websocket_host"] = readPreference("BACKEND_HOST", BACKEND_HOST);
     transport["control_plane_fail_open"] = owner_->controlPlaneFailOpen_;

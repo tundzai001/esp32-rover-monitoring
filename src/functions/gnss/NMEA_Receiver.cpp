@@ -70,8 +70,9 @@ namespace
         for (int i = 1; i < checksumMarker; ++i)
             checksum ^= static_cast<std::byte>(sentence[i]);
         char *end = nullptr;
-        const auto expected = strtoul(sentence.c_str() + checksumMarker + 1, &end, 16);
-        if (end != sentence.c_str() + checksumMarker + 3 || expected != std::to_integer<unsigned long>(checksum))
+        if (const auto expected = strtoul(sentence.c_str() + checksumMarker + 1, &end, 16);
+            end != sentence.c_str() + checksumMarker + 3 ||
+            expected != std::to_integer<unsigned long>(checksum))
             return;
         updateNmeaTelemetry();
         if (sentence.startsWith("$GPGGA,") || sentence.startsWith("$GNGGA,"))
